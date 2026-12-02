@@ -267,7 +267,7 @@ export function WorkspacePage({ visible }: { visible: boolean }) {
     purpose: 'connect' | 'scan'
     mode?: ConnectMode
     /** A VM whose console opens (or task runs) through `host`, its hypervisor. */
-    vm?: { host: Host; via: GuestVia; task?: GuestTask }
+    vm?: { host: Host; via: GuestVia; task?: GuestTask; terminal?: boolean }
   } | null>(null)
   /** Tasks ▸ Proxmox / KVM: an action on a VM through its hypervisor's service. */
   const [guestTask, setGuestTask] = useState<{
@@ -538,6 +538,28 @@ export function WorkspacePage({ visible }: { visible: boolean }) {
     setActiveTab(id)
   }
 
+  /** Opens a Proxmox guest's terminal: SSH to its node, which enters the guest (`pct enter`). The tab belongs to the guest. */
+  function openGuestTerminal(vm: Host, node: Host, serviceIndex: number, credential?: HostCredential, oneOff?: { username: string; password: string; domain?: string }) {
+    const guest = guestId(vm)
+    if (guest?.via !== 'proxmox') {
+      return
+    }
+    const id = `session-${nextSessionId++}`
+    const account = credential ? (formatAccount(credential) ?? credential.label) : oneOff?.username
+    setSessions((current) => [
+      ...current,
+      {
+        id,
+        hostId: vm.id,
+        protocol: 'ssh',
+        title: vm.name,
+        detail: ['Proxmox terminal', node.name, account].filter(Boolean).join(' · '),
+        request: { hostId: node.id, serviceIndex, credentialId: credential?.id, oneOff, proxmoxGuest: Number(guest.id) },
+      },
+    ])
+    setActiveTab(id)
+  }
+
   /** A libvirt VM's console tab, once its display is known: SPICE (one at a time) or VNC. */
   function showKvmConsole(sessionId: string, display: 'spice' | 'vnc') {
     const protocol = display === 'vnc' ? 'vmvnc' : 'spice'
@@ -663,6 +685,10 @@ export function WorkspacePage({ visible }: { visible: boolean }) {
         ask
           ? setPrompt({ host: hypervisor, serviceIndex, account: credential, purpose: 'connect', vm: { host: vm, via } })
           : openGuestConsole(vm, hypervisor, serviceIndex, via, credential),
+      openTerminal: (vm, node, serviceIndex, credential, ask) =>
+        ask
+          ? setPrompt({ host: node, serviceIndex, account: credential, purpose: 'connect', vm: { host: vm, via: 'proxmox', terminal: true } })
+          : openGuestTerminal(vm, node, serviceIndex, credential),
       runTask: (vm, node, serviceIndex, via, task, credential, ask) =>
         ask
           ? setPrompt({ host: node, serviceIndex, account: credential, purpose: 'connect', vm: { host: vm, via, task } })
@@ -1234,6 +1260,8 @@ export function WorkspacePage({ visible }: { visible: boolean }) {
                 task: prompt.vm.task,
                 oneOff: { username, password, ...(domain ? { domain } : {}) },
               })
+            } else if (prompt.vm?.terminal) {
+              openGuestTerminal(prompt.vm.host, prompt.host, prompt.serviceIndex, undefined, { username, password, ...(domain ? { domain } : {}) })
             } else if (prompt.vm) {
               openGuestConsole(prompt.vm.host, prompt.host, prompt.serviceIndex, prompt.vm.via, undefined, { username, password, ...(domain ? { domain } : {}) })
             } else {

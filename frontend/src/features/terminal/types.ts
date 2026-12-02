@@ -46,6 +46,8 @@ export interface SessionRequest {
   useSignIn?: boolean
   /** For VM consoles: the virtual machine on the KVM host (its libvirt UUID or Proxmox VM ID). */
   vm?: { id: string; name: string }
+  /** SSH to a Proxmox node: enter this guest (its VM ID) with `pct enter` (or `qm terminal`) instead of staying on the node. */
+  proxmoxGuest?: number
 }
 
 /** An open session tab. */

@@ -21,6 +21,14 @@ public sealed record SshStartMessage : SessionStartMessage
 
     [Range(1, 1000)]
     public int Rows { get; init; } = 24;
+
+    /// <summary>
+    /// Proxmox terminal: the service is a Proxmox node's SSH, and the session enters this guest
+    /// (a container with <c>pct enter</c>, a VM's serial console with <c>qm terminal</c>) instead of
+    /// staying in the node's shell.
+    /// </summary>
+    [Range(1, 999_999_999)]
+    public int? ProxmoxGuest { get; init; }
 }
 
 /// <summary>
@@ -60,10 +68,17 @@ internal sealed class SshTerminalSession(SessionTargetResolver resolver, Trusted
             await socket.SendJsonAsync(new { type = "status", status = "connecting", target = target.Display }, cancellationToken);
             using var client = await ConnectAsync(socket, target, disposables, userId, cancellationToken);
             using var shell = client.CreateShellStream("xterm-256color", (uint)start.Cols, (uint)start.Rows, 0, 0, 32 * 1024);
-            await socket.SendJsonAsync(new { type = "connected", target = target.Display }, cancellationToken);
-            logger.LogInformation("SSH session connected for user {UserId} to host {HostId}", userId, target.HostId);
+            if (start.ProxmoxGuest is { } guest)
+            {
+                // Typed into the node's shell, which reads it once it starts.
+                shell.Write(Kvm.ProxmoxHost.TerminalCommand(guest));
+                shell.Flush();
+            }
 
-            await audited.ConnectedAsync(target.Display, start.Cols, start.Rows);
+            await socket.SendJsonAsync(new { type = "connected", target = target.Display }, cancellationToken);
+            logger.LogInformation("SSH session connected for user {UserId} to host {HostId} (Proxmox guest {ProxmoxGuest})", userId, target.HostId, start.ProxmoxGuest);
+
+            await audited.ConnectedAsync(start.ProxmoxGuest is { } id ? $"{target.Display} · Proxmox terminal of guest {id}" : target.Display, start.Cols, start.Rows);
             await PumpAsync(socket, client, shell, audited.Recorder, cancellationToken);
         }
         catch (SessionException ex)

@@ -74,6 +74,11 @@ export interface GuestActions {
   hypervisorOf: (vm: Host) => Host | undefined
   /** Connect ▸ console, with a saved login, or asking for one (`ask`). */
   openConsole: (vm: Host, hypervisor: Host, serviceIndex: number, via: GuestVia, credential: HostCredential | undefined, ask: boolean) => void
+  /**
+   * Connect ▸ Proxmox terminal: SSH to the Proxmox node (its SSH service `serviceIndex` and login) and enter the guest,
+   * a container with `pct enter` (a VM's serial console with `qm terminal`).
+   */
+  openTerminal?: (vm: Host, node: Host, serviceIndex: number, credential: HostCredential | undefined, ask: boolean) => void
   /** Tasks ▸ Proxmox / KVM: a power action or migration, with a saved login, or asking for one (`ask`). */
   runTask: (vm: Host, hypervisor: Host, serviceIndex: number, via: GuestVia, task: GuestTask, credential: HostCredential | undefined, ask: boolean) => void
 }
@@ -178,6 +183,27 @@ function guestConsoleEntries(host: Host, actions: Pick<HostMenuActions, 'guests'
       ? { kind: 'item', label: 'Proxmox console', detail: `VNC · ${node.name}`, submenu: logins }
       : { kind: 'item', label: 'KVM console', detail: node.name, submenu: logins },
   ]
+}
+
+/**
+ * Proxmox terminal ▸ the node's SSH logins, for a Proxmox guest whose node has an SSH service: a
+ * terminal on the node that enters the guest (`pct enter`, or `qm terminal` for a VM's serial port).
+ */
+function guestTerminalEntries(host: Host, actions: Pick<HostMenuActions, 'guests'>): MenuEntry[] {
+  const guests = actions.guests
+  const guest = guestId(host)
+  const node = guests?.openTerminal && guest?.via === 'proxmox' ? guests.hypervisorOf(host) : undefined
+  const index = node ? node.services.findIndex((s) => s.protocol === 'Ssh') : -1
+  const open = guests?.openTerminal
+  if (!node || index === -1 || !open) {
+    return []
+  }
+  const logins = loginEntries(node, index, {
+    connect: (_h, i, credential) => open(host, node, i, credential, false),
+    connectWithPrompt: (_h, i, account) => open(host, node, i, account, true),
+    connectWithoutLogin: () => {},
+  })
+  return [{ kind: 'item', label: 'Proxmox terminal', detail: `SSH · ${node.name}`, submenu: logins }]
 }
 
 /**
@@ -472,7 +498,7 @@ export function connectMenuEntries(
     return { kind: 'item', label: serviceLabel(service), detail: servicePort(service), submenu: loginEntries(host, index, actions) }
   })
 
-  const console = guestConsoleEntries(host, actions)
+  const console = [...guestConsoleEntries(host, actions), ...guestTerminalEntries(host, actions)]
   const tools = toolEntries(host, actions)
   const entries =
     services.length > 0 || console.length > 0 || tools.length > 0

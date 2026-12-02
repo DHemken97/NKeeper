@@ -121,6 +121,7 @@ export function SshTerminal({ session, active, onShowHost, onEnded }: SshTermina
           password: request.oneOff?.password,
           cols: terminal.cols,
           rows: terminal.rows,
+          ...(request.proxmoxGuest ? { proxmoxGuest: request.proxmoxGuest } : {}),
         }),
       )
       if (request.oneOff) {

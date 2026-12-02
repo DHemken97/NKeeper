@@ -149,10 +149,10 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function renderWorkspace(path = '/') {
+function renderWorkspace(path = '/', hosts: Host[] = [linux01]) {
   mockFetch({
     'GET /api/auth/me': () => jsonResponse(200, adminUser),
-    'GET /api/hosts': () => jsonResponse(200, [linux01]),
+    'GET /api/hosts': () => jsonResponse(200, hosts),
   })
   const router = createMemoryRouter(routes, { initialEntries: [path] })
   render(
@@ -211,6 +211,43 @@ describe('host context menu', () => {
 
     act(() => terminal.dataListener?.('ls\r'))
     expect(new TextDecoder().decode(socket.sent.at(-1) as Uint8Array)).toBe('ls\r')
+  })
+
+  it('opens a Proxmox container’s terminal: SSH to its node, which enters it', async () => {
+    const node: Host = {
+      ...linux01,
+      id: 'h-pve1',
+      name: 'pve1',
+      services: [
+        { protocol: 'Proxmox', port: null, label: null },
+        { protocol: 'Ssh', port: null, label: null },
+      ],
+    }
+    const ct: Host = { ...linux01, id: 'h-ct', name: 'ct101', isVirtualMachine: true, hypervisorId: 'h-pve1', virtualMachineId: 'proxmox:lab/101', services: [], credentials: [] }
+    const { user } = renderWorkspace('/', [node, ct])
+
+    fireEvent.contextMenu(within(await screen.findByRole('list', { name: 'Hosts' })).getByRole('button', { name: /ct101/ }))
+    await user.hover(screen.getByRole('menuitem', { name: 'Connect' }))
+    expect(screen.getByRole('menuitem', { name: /^Proxmox console/ })).toBeInTheDocument()
+    await user.hover(screen.getByRole('menuitem', { name: /^Proxmox terminal.*SSH · pve1/ }))
+    await user.click(screen.getByRole('menuitem', { name: /Root/ }))
+
+    expect(screen.getByRole('tab', { name: /ct101.*Proxmox terminal · pve1 · root/, selected: true })).toBeInTheDocument()
+    const socket = await socketAt(0)
+    expect(socket.url).toBe('ws://localhost:3000/api/ssh/session')
+    socket.accept()
+    expect(socket.jsonSent()[0]).toEqual({ type: 'start', hostId: 'h-pve1', serviceIndex: 1, credentialId: 'c-root', cols: 80, rows: 24, proxmoxGuest: 101 })
+  })
+
+  it('offers no Proxmox terminal when the node has no SSH service', async () => {
+    const node: Host = { ...linux01, id: 'h-pve1', name: 'pve1', services: [{ protocol: 'Proxmox', port: null, label: null }] }
+    const ct: Host = { ...linux01, id: 'h-ct', name: 'ct101', isVirtualMachine: true, hypervisorId: 'h-pve1', virtualMachineId: 'proxmox:lab/101', services: [], credentials: [] }
+    const { user } = renderWorkspace('/', [node, ct])
+
+    fireEvent.contextMenu(within(await screen.findByRole('list', { name: 'Hosts' })).getByRole('button', { name: /ct101/ }))
+    await user.hover(screen.getByRole('menuitem', { name: 'Connect' }))
+    expect(screen.getByRole('menuitem', { name: /^Proxmox console/ })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: /Proxmox terminal/ })).not.toBeInTheDocument()
   })
 
   it('is fully keyboard operable', async () => {

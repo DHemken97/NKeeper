@@ -155,6 +155,30 @@ internal static partial class ProxmoxHost
             + $"exec $p ssh -e none -T -o BatchMode=yes -o HostKeyAlias={node} $o -o ConnectTimeout=10 root@{address} '{remote}'";
     }
 
+    /// <summary>
+    /// The line typed into a Proxmox node's shell for a Proxmox terminal: it clears the screen (and
+    /// the echoed line), then enters container <paramref name="vmId"/> with <c>pct enter</c>, or a VM's
+    /// serial console with <c>qm terminal</c>. A guest on another node of the cluster is reached over
+    /// the cluster's root SSH, as Proxmox's own shell does. When that fails (the guest is stopped, the
+    /// VM has no serial port…) it waits for Enter, so the message stays on screen; leaving the guest
+    /// normally ends the session. It starts with a space, so the shell keeps it out of its history.
+    /// </summary>
+    public static string TerminalCommand(int vmId)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(vmId);
+        var script =
+            $"i={vmId}; p=; [ \"$(id -u)\" = 0 ] || p=sudo; printf \"\\033[H\\033[2J\"; "
+            + "if [ -f /etc/pve/lxc/$i.conf ]; then c=\"pct enter $i\"; "
+            + "elif [ -f /etc/pve/qemu-server/$i.conf ]; then echo \"Serial console of VM $i. Ctrl+O leaves it.\"; c=\"qm terminal $i\"; "
+            + "else f=$(ls -d /etc/pve/nodes/*/lxc/$i.conf /etc/pve/nodes/*/qemu-server/$i.conf 2>/dev/null | head -n 1); "
+            + "[ -n \"$f\" ] || { echo \"Guest $i is not on this Proxmox cluster.\"; echo \"Press Enter to close.\"; read r; exit 1; }; "
+            + "n=${f#/etc/pve/nodes/}; n=${n%%/*}; echo \"Guest $i runs on node $n; connecting through it.\"; "
+            + "case $f in */lxc/*) c=\"pct enter $i\" ;; *) echo \"Ctrl+O leaves the serial console.\"; c=\"qm terminal $i\" ;; esac; "
+            + "c=\"ssh -t -o BatchMode=yes -o HostKeyAlias=$n root@$n $c\"; fi; "
+            + "$p $c || { echo; echo \"Press Enter to close.\"; read r; }";
+        return $" exec sh -c '{script}'\n";
+    }
+
     /// <summary>Why Proxmox refused, with what NKeeper needs.</summary>
     public static string RefusedMessage(string error, int? exitStatus) =>
         $"Proxmox refused the request: {(error.Length > 0 ? error.Split('\n')[0] : $"exit code {exitStatus}")}. "

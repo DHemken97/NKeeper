@@ -84,6 +84,13 @@ public sealed class LinuxToolsServerFixture : IAsyncLifetime
     /// <summary>Runs a shell script on the host as root; returns its exit code.</summary>
     public async Task<long> ExecAsync(string script) => (await _container!.ExecAsync(["sh", "-c", script])).ExitCode ?? -1;
 
+    /// <summary>Runs a shell script on the host as root; returns its exit code and output.</summary>
+    public async Task<(long ExitCode, string Output)> RunAsync(string script)
+    {
+        var result = await _container!.ExecAsync(["sh", "-c", script]);
+        return (result.ExitCode ?? -1, result.Stdout + result.Stderr);
+    }
+
     /// <summary>Puts a file in the fake tools' folder.</summary>
     public Task WriteAsync(string name, string content) =>
         _container!.CopyAsync(System.Text.Encoding.UTF8.GetBytes(content), $"/var/lib/fake-linux/{name}", fileMode: Executable);

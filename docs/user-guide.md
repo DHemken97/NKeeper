@@ -505,6 +505,7 @@ Add a **Proxmox** service (HTTPS, port 8006 by default) to a Proxmox VE node, wi
 - **Certificate:** the node's certificate is trusted on first use, like any HTTPS service (it's shared with the node's web sessions).
 - **Reconnecting:** each console is good for one connection. **Reconnect** opens a new one.
 - **The node** must be an NKeeper host you can see, with a Proxmox service. Otherwise there's no Proxmox console or Proxmox task entry.
+- **Proxmox terminal:** when the node also has an **SSH** service, a VM or container has **Connect ▸ Proxmox terminal ▸ login**. NKeeper opens an SSH terminal to the node with the node's SSH login and runs `pct enter <id>` for a container (`qm terminal <id>` for a VM's serial console; **Ctrl+O** leaves it). Typing `exit` in the container ends the session. A guest on another node of the cluster is reached through it over the cluster's root SSH, as Proxmox's own shell does. This needs root, or sudo, on the node; sudo can ask for its password in the terminal. If the guest can't be entered (it's stopped, or the VM has no serial port), the message stays on screen until you press Enter. The session is audited and recorded like any SSH session.
 
 ## Migrating VMs with their storage
 
