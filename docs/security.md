@@ -9,6 +9,7 @@ NKeeper holds credentials for the machines it connects to, so it's built to keep
 - [Web sessions](#web-sessions)
 - [The browser side](#the-browser-side)
 - [Deployment](#deployment)
+- [If someone gets root](#if-someone-gets-root)
 - [Known gaps](#known-gaps)
 
 ## Accounts and sign-in
@@ -106,9 +107,44 @@ Proxying a device's web interface means running someone else's web app, so each 
 
 - **HTTPS everywhere.** Every install serves HTTPS, and plain HTTP only redirects. The default certificate comes from a private CA that NKeeper generates per server (ECDSA P-256), whose key never leaves the server. You can use your own certificate instead.
 - **Containers** run as non-root. PostgreSQL, the API and guacd publish no ports, and secrets are passed at run time, never baked into images.
-- **Native Linux** runs the API as an unprivileged `nkeeper` user with systemd sandboxing (read-only system, no new privileges, no capabilities), listening only on loopback behind nginx. PostgreSQL accepts NKeeper's login on loopback only.
+- **HTTPS private CA:** the CA NKeeper makes is name-constrained to the server's own names and address ranges. A copy of its key can't sign a certificate that clients trusting it would accept for any other site. See [Installation](installation.md#https-and-certificates).
+- **Native Linux:**
+  - **The API** runs as an unprivileged `nkeeper` user, listening only on loopback behind nginx. Its program files are owned by root, so the service can't change them.
+  - **systemd sandboxing:**
+    - a read-only system, no new privileges and no capabilities;
+    - no core dumps, so decrypted secrets never land on disk that way;
+    - other users' processes are hidden from it;
+    - only the address families and system calls a normal network service uses.
+  - **PostgreSQL:** NKeeper signs in over the Unix socket as the `nkeeper` system user (peer authentication), so there's no database password to steal.
+  - **Loopback:** guacd has no authentication, and the API trusts nginx's forwarded client address. So nftables refuses new loopback connections to guacd from anyone but the NKeeper service, and to the API from anyone but nginx (and root).
+  - **Audit trail:** each audit event is also written to the service log, to forward to a log server. Linux audit rules record reads of the key-ring certificate and the CA key, and changes to NKeeper's program, settings and service.
 - **IIS** runs NKeeper in its own app pool identity.
 - **Diagnostics.** NKeeper keeps a file of errors and usage totals on its own disk, on by default, readable only by its account and administrators. It never sends it anywhere. Names and addresses in it are replaced with keyed tokens and secrets are removed, but free text can slip past redaction, so treat a download as internal until you've checked it. See [Administration](administration.md#diagnostics).
+
+## If someone gets root
+
+Assume anyone with root on the NKeeper server (or a shell as the `nkeeper` user) has every stored secret. They can:
+- read the key-ring certificate and the database;
+- read decrypted secrets from the API's memory;
+- change the program to collect passwords as people type them.
+
+No setting on that server prevents this. What the install does instead is limit the damage and leave a trail:
+
+- **The private CA** is name-constrained, so its key is no use for impersonating other sites.
+- **The audit trail** goes to the service log as well, written before the database row. Forward it off the server (see [Administration](administration.md#audit-log)): root can stop the forwarding, but not take back what was already sent.
+- **Linux audit rules** (native Linux, not in containers) record it when someone reads the secrets' keys or changes NKeeper's files. Forward the audit log off the server too:
+  - `nkeeper-keyring`: reads of the key-ring certificate. The NKeeper service reads it at each start, with no login user (`auid=unset`). Any read with a login user is someone at a console.
+  - `nkeeper-ca`: reads of the CA key.
+  - `nkeeper-config` and `nkeeper-program`: changes to settings, the service and the program.
+
+  Search with `ausearch -i -k nkeeper-keyring`.
+
+What's up to you:
+- **Store credentials that are worth little alone:** per-host accounts rather than domain-wide ones, rotated local administrator passwords, and one-off logins (never stored) for the most important systems.
+- **Prefer single sign-on to Active Directory sign-in, and leave RDP pass-through off unless you need it.** Then users' domain passwords never reach the server.
+- **Restrict root:** keep access to the server, and to its hypervisor's console, to the few people who need it.
+- **Watch the targets:** compare their sign-in logs with NKeeper's audit log. A sign-in from the NKeeper server with no matching NKeeper session means a credential was used outside NKeeper.
+- **After a compromise,** treat everything stored as exposed. Rebuild the server rather than cleaning it, make a new key-ring certificate and CA, and change every stored credential.
 
 ## Known gaps
 

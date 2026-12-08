@@ -28,7 +28,7 @@ API_PORT=5080
 mode="" names="" web_domain="" local_only=false https_port=443 http_port=80
 admin_user="" admin_email="" admin_password="" admin_password_arg="" cert="" key=""
 assume_yes=false install_docker=false uninstall=false purge=false no_guacd=false rebuild=false
-https_port_set=false http_port_set=false web_domain_set=false
+https_port_set=false http_port_set=false web_domain_set=false new_ca=false
 
 usage() {
     cat <<'EOF'
@@ -43,6 +43,8 @@ Usage: scripts/setup.sh [options]
   --http-port N            HTTP port that redirects to HTTPS (default 80)
   --cert FILE --key FILE   Your own certificate (PEM, with any intermediates) and key,
                            instead of one from NKeeper's private CA
+  --new-ca                 Replace NKeeper's private CA with a new one, name-constrained to
+                           this server's names (install the new CA on clients afterwards)
   --admin-user NAME        First administrator (default: admin)
   --admin-email EMAIL      Their email (default: admin@<hostname>)
   --admin-password PASS    Their password (default: generated and shown once)
@@ -67,6 +69,7 @@ while [ $# -gt 0 ]; do
         --http-port) http_port=$2; http_port_set=true; shift ;;
         --cert) cert=$2; shift ;;
         --key) key=$2; shift ;;
+        --new-ca) new_ca=true ;;
         --admin-user) admin_user=$2; shift ;;
         --admin-email) admin_email=$2; shift ;;
         --admin-password) admin_password=$2 admin_password_arg=$2; shift ;;
@@ -149,6 +152,15 @@ set_env() {
         { print }
         END { if (!done) print ENVIRON["KEY"] "=" ENVIRON["VALUE"] }' "$file" >"$tmp"
     cat "$tmp" >"$file"
+    rm -f "$tmp"
+}
+
+# unset_env FILE KEY: removes KEY's lines.
+unset_env() {
+    local tmp
+    tmp=$(mktemp)
+    KEY=$2 awk 'index($0, ENVIRON["KEY"] "=") != 1' "$1" >"$tmp"
+    cat "$tmp" >"$1"
     rm -f "$tmp"
 }
 
@@ -367,6 +379,12 @@ docker_install() {
         compose restart frontend
     fi
 
+    if $new_ca; then
+        step "Replacing NKeeper's private CA"
+        compose exec -T -u 0 frontend sh -c 'rm -f /etc/nginx/tls/ca.crt /etc/nginx/tls/ca.key /etc/nginx/tls/server.*'
+        compose restart frontend
+    fi
+
     step "Waiting for NKeeper to start"
     local local_port
     local_port=$(get_env "$env" NKEEPER_HTTP_PORT)
@@ -470,33 +488,32 @@ native_postgres() {
     systemctl enable --now postgresql >/dev/null 2>&1
     wait_postgres
 
-    local password
-    password=$(get_env "$NATIVE_CONFIG/nkeeper.env" NKEEPER_DB_PASSWORD)
-    password=${password:-$(random_text 48)}
-    db_password=$password
+    # NKeeper signs in over PostgreSQL's Unix socket as the nkeeper system user (peer
+    # authentication), so there's no database password to keep, leak or copy. Installs from before
+    # used a password over loopback: it's cleared, and their pg_hba.conf lines are replaced.
     postgres_psql -q -v ON_ERROR_STOP=1 -d postgres <<SQL
-SET password_encryption = 'scram-sha-256';
 DO \$\$ BEGIN
     IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'nkeeper') THEN CREATE ROLE nkeeper LOGIN; END IF;
 END \$\$;
-ALTER ROLE nkeeper WITH LOGIN PASSWORD '$password';
+ALTER ROLE nkeeper WITH LOGIN PASSWORD NULL;
 SELECT 'CREATE DATABASE nkeeper OWNER nkeeper' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'nkeeper')\gexec
 SQL
+    db_socket=$(postgres_psql -tAc 'SHOW unix_socket_directories' | cut -d, -f1 | tr -d ' ')
+    [ -n "$db_socket" ] || die "PostgreSQL has no Unix socket (unix_socket_directories is empty)."
 
-    # Password sign-in for NKeeper over loopback (RHEL's default is "ident"), ahead of other rules.
-    local hba
+    # Ahead of other rules (RHEL's default for local sockets can differ).
+    local hba tmp
     hba=$(postgres_psql -tAc 'SHOW hba_file')
-    if ! grep -q 'NKeeper' "$hba"; then
-        local tmp
-        tmp=$(mktemp)
-        { echo "# NKeeper (added by scripts/setup.sh)"
-          echo "host    nkeeper    nkeeper    127.0.0.1/32    scram-sha-256"
-          echo "host    nkeeper    nkeeper    ::1/128         scram-sha-256"
-          cat "$hba"; } >"$tmp"
+    tmp=$(mktemp)
+    { echo "# NKeeper (added by scripts/setup.sh): the nkeeper system user, over the Unix socket only"
+      echo "local   nkeeper    nkeeper                    peer"
+      grep -Ev '^# NKeeper \(added by scripts/setup\.sh\)|^(host|local)[[:space:]]+nkeeper[[:space:]]+nkeeper[[:space:]]' "$hba" || true
+    } >"$tmp"
+    if ! cmp -s "$tmp" "$hba"; then
         cat "$tmp" >"$hba"
-        rm -f "$tmp"
         postgres_psql -qc 'SELECT pg_reload_conf()' >/dev/null
     fi
+    rm -f "$tmp"
     ok "Database nkeeper ready."
 }
 
@@ -658,8 +675,8 @@ native_config() {
     chown root:root "$env"
     chmod 600 "$env"
 
-    set_env "$env" NKEEPER_DB_PASSWORD "$db_password"
-    set_env "$env" ConnectionStrings__NKeeper "\"Host=127.0.0.1;Port=5432;Database=nkeeper;Username=nkeeper;Password=$db_password\""
+    unset_env "$env" NKEEPER_DB_PASSWORD
+    set_env "$env" ConnectionStrings__NKeeper "\"Host=$db_socket;Database=nkeeper;Username=nkeeper\""
     set_env "$env" ASPNETCORE_ENVIRONMENT Production
     set_env "$env" ASPNETCORE_URLS "http://127.0.0.1:$API_PORT"
     set_env "$env" Database__MigrateOnStartup true
@@ -712,6 +729,7 @@ Group=nkeeper
 WorkingDirectory=$NATIVE_PREFIX/api
 EnvironmentFile=$env
 ExecStart=$NATIVE_PREFIX/api/NKeeper.Api
+SyslogIdentifier=nkeeper
 Restart=always
 RestartSec=5
 KillSignal=SIGINT
@@ -731,6 +749,22 @@ ProtectControlGroups=true
 RestrictSUIDSGID=true
 LockPersonality=true
 CapabilityBoundingSet=
+# No core dumps: they would hold decrypted secrets from the API's memory.
+LimitCORE=0
+# Other users' processes are invisible to it (/proc/net/arp stays readable for network scans).
+ProtectProc=invisible
+UMask=0077
+ProtectClock=true
+ProtectHostname=true
+ProtectKernelLogs=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RemoveIPC=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native
+# Calls outside a normal service's set fail (EPERM) rather than kill the API.
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
 
 [Install]
 WantedBy=multi-user.target
@@ -809,6 +843,9 @@ native_nginx() {
         install -m 644 "$cert" "$NATIVE_TLS/custom.crt"
         install -m 600 "$key" "$NATIVE_TLS/custom.key"
     fi
+    if $new_ca; then
+        rm -f "$NATIVE_TLS/ca.crt" "$NATIVE_TLS/ca.key" "$NATIVE_TLS"/server.*
+    fi
     # shellcheck disable=SC2086 # names are split on purpose
     "$NATIVE_CONFIG/nkeeper-tls.sh" certificate "$NATIVE_TLS" $names ${web_domain:+"*.$web_domain"}
 
@@ -857,6 +894,112 @@ native_firewall() {
     fi
 }
 
+# Neither guacd nor the API checks who connects on loopback: guacd has no authentication, and the API
+# trusts nginx's forwarded client address. So only the nkeeper service may connect to guacd, and
+# only nginx to the API (root too, for this script's checks). nftables, from its own unit at boot.
+native_loopback_firewall() {
+    step "Limiting who may connect to guacd and the API on this machine"
+    local rules=$NATIVE_CONFIG/loopback.nft unit=/etc/systemd/system/nkeeper-firewall.service nft nginx_user nginx_uid nkeeper_uid
+    if ! command -v nft >/dev/null 2>&1; then
+        if [ "$pm" = apt ]; then apt-get install -y -qq nftables >/dev/null 2>&1 || true; else dnf install -y -q nftables >/dev/null 2>&1 || true; fi
+    fi
+    nft=$(command -v nft || true)
+    if [ -z "$nft" ]; then
+        warn "nftables isn't available, so any local account can reach guacd and the API on loopback."
+        return
+    fi
+    nginx_user=$(awk '$1 == "user" { sub(/;$/, "", $2); print $2; exit }' /etc/nginx/nginx.conf 2>/dev/null)
+    for nginx_user in $nginx_user www-data nginx; do id -u "$nginx_user" >/dev/null 2>&1 && break; done
+    nginx_uid=$(id -u "$nginx_user" 2>/dev/null) || { warn "Couldn't find nginx's user, so the loopback limits aren't set."; return; }
+    nkeeper_uid=$(id -u nkeeper)
+
+    cat >"$rules.new" <<EOF
+# NKeeper (written by scripts/setup.sh; loaded by nkeeper-firewall.service). New connections on
+# loopback: to guacd (4822) only from the nkeeper service ($nkeeper_uid), to the API ($API_PORT) only from
+# nginx ($nginx_user, $nginx_uid); root may reach both.
+add table inet nkeeper
+delete table inet nkeeper
+table inet nkeeper {
+    chain output {
+        type filter hook output priority -150; policy accept;
+        oifname "lo" tcp dport 4822 tcp flags & (fin|syn|rst|ack) == syn meta skuid { 0, $nkeeper_uid } accept
+        oifname "lo" tcp dport 4822 tcp flags & (fin|syn|rst|ack) == syn counter reject with tcp reset
+        oifname "lo" tcp dport $API_PORT tcp flags & (fin|syn|rst|ack) == syn meta skuid { 0, $nginx_uid } accept
+        oifname "lo" tcp dport $API_PORT tcp flags & (fin|syn|rst|ack) == syn counter reject with tcp reset
+    }
+}
+EOF
+    if ! "$nft" -c -f "$rules.new" >/dev/null 2>&1; then
+        rm -f "$rules.new"
+        warn "nftables refused the loopback limits (in a container without nftables support?), so any local account can reach guacd and the API."
+        return
+    fi
+    mv "$rules.new" "$rules"
+    chmod 644 "$rules"
+    cat >"$unit" <<EOF
+[Unit]
+Description=NKeeper: who may connect to guacd and the API on loopback
+After=nftables.service firewalld.service
+Before=nkeeper.service nkeeper-guacd.service
+# Reloading or restarting nftables (which flushes every table) loads these again.
+PartOf=nftables.service
+ReloadPropagatedFrom=nftables.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=$nft -f $rules
+ExecReload=$nft -f $rules
+ExecStop=$nft delete table inet nkeeper
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    systemctl daemon-reload
+    systemctl enable nkeeper-firewall >/dev/null 2>&1
+    if systemctl restart nkeeper-firewall; then
+        ok "Only nkeeper may connect to guacd, and only nginx ($nginx_user) to the API."
+    else
+        warn "Couldn't load the loopback limits (systemctl status nkeeper-firewall)."
+    fi
+}
+
+# Linux audit rules: who read the keys that decrypt NKeeper's secrets, and who changed its program,
+# settings or service. They record; they don't block. Forward the audit log off this machine
+# (see docs/security.md) so a record survives someone with root here.
+native_auditd() {
+    step "Adding audit rules (reads of NKeeper's keys, changes to its files)"
+    if command -v systemd-detect-virt >/dev/null 2>&1 && systemd-detect-virt -cq; then
+        warn "This is a container, where the Linux audit system isn't available: skipping audit rules."
+        return
+    fi
+    if ! command -v auditctl >/dev/null 2>&1; then
+        if [ "$pm" = apt ]; then apt-get install -y -qq auditd >/dev/null 2>&1 || true; else dnf install -y -q audit >/dev/null 2>&1 || true; fi
+    fi
+    if ! command -v auditctl >/dev/null 2>&1 || ! command -v augenrules >/dev/null 2>&1; then
+        warn "Couldn't install the Linux audit system (auditd): skipping audit rules."
+        return
+    fi
+    mkdir -p /etc/audit/rules.d
+    cat >/etc/audit/rules.d/nkeeper.rules <<EOF
+## NKeeper (written by scripts/setup.sh). Search with: ausearch -i -k <key>
+## The NKeeper service reads the key-ring certificate at every start (auid unset); anyone else reading it is worth a look.
+-w $NATIVE_CONFIG/data-protection.pem -p r -k nkeeper-keyring
+-w $NATIVE_CONFIG/ -p wa -k nkeeper-config
+-w /etc/systemd/system/nkeeper.service -p wa -k nkeeper-config
+-w $NATIVE_PREFIX/ -p wa -k nkeeper-program
+EOF
+    # The private CA's key, when NKeeper's CA is in use (not with your own certificate).
+    [ -s "$NATIVE_TLS/ca.key" ] && echo "-w $NATIVE_TLS/ca.key -p r -k nkeeper-ca" >>/etc/audit/rules.d/nkeeper.rules
+    chmod 640 /etc/audit/rules.d/nkeeper.rules
+    systemctl enable --now auditd >/dev/null 2>&1 || true
+    if augenrules --load >/dev/null 2>&1 && auditctl -l 2>/dev/null | grep -q 'nkeeper-keyring'; then
+        ok "Audit rules loaded (keys nkeeper-keyring, nkeeper-ca, nkeeper-config, nkeeper-program)."
+    else
+        warn "Couldn't load the audit rules (are rules locked with -e 2? they load at the next boot)."
+    fi
+}
+
 native_install() {
     [ "$(id -u)" -eq 0 ] || die "Native mode installs system services: run it with sudo."
     step "Installing packages (PostgreSQL, nginx, OpenSSL)"
@@ -869,6 +1012,8 @@ native_install() {
     native_guacd
     native_nginx
     native_firewall
+    native_loopback_firewall
+    native_auditd
 
     systemctl enable nkeeper >/dev/null 2>&1
     if $installed_new || $config_changed || ! systemctl is-active -q nkeeper; then
@@ -901,9 +1046,13 @@ native_install() {
 native_uninstall() {
     [ "$(id -u)" -eq 0 ] || die "Run it with sudo."
     step "Removing NKeeper's services and files"
-    systemctl disable --now nkeeper nkeeper-guacd >/dev/null 2>&1 || true
+    systemctl disable --now nkeeper nkeeper-guacd nkeeper-firewall >/dev/null 2>&1 || true
     command -v docker >/dev/null 2>&1 && docker rm -f nkeeper-guacd >/dev/null 2>&1 || true
-    rm -f /etc/systemd/system/nkeeper.service /etc/systemd/system/nkeeper-guacd.service
+    rm -f /etc/systemd/system/nkeeper.service /etc/systemd/system/nkeeper-guacd.service /etc/systemd/system/nkeeper-firewall.service
+    if [ -f /etc/audit/rules.d/nkeeper.rules ]; then
+        rm -f /etc/audit/rules.d/nkeeper.rules
+        augenrules --load >/dev/null 2>&1 || true
+    fi
     systemctl daemon-reload
     rm -rf "$NATIVE_PREFIX" /opt/impacket /var/cache/nkeeper-build /etc/nginx/conf.d/nkeeper.conf /etc/nginx/conf.d/nkeeper-tls.conf /etc/nginx/snippets/nkeeper
     systemctl reload nginx >/dev/null 2>&1 || true
@@ -920,7 +1069,7 @@ native_uninstall() {
 # --- Summary -------------------------------------------------------------------------------------
 
 ca_file=""
-db_password=""
+db_socket=""
 
 summary() {
     local name url

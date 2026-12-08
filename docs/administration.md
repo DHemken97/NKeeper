@@ -286,6 +286,21 @@ Each entry has the time, the user, the host (named as it was then, so the trail 
 
 **Retention:** events are kept for 365 days and recordings for 90, then deleted daily. Both can be changed under `Auditing__*` in [Configuration](configuration.md#api-settings). Audit events aren't carried over by a move to a new server.
 
+**A copy in the service log.** Every event is also written to the API's log (journald on native Linux, the container's output in Docker), as one line from the `NKeeper.Audit` category:
+
+```text
+audit action=session.start user=alice userId=… client=10.0.0.12 host=web01 hostId=… session=… detail=SSH · root@10.0.0.5:22
+```
+
+Line breaks in names and details are replaced with spaces, so nobody can forge a line by naming a host. Anyone with root on the NKeeper server can edit the database, so this copy is what to forward to a log server that server can't change. It's written before the database row, so it's there even when that write fails. For example, on native Linux with rsyslog:
+
+```bash
+# /etc/rsyslog.d/60-nkeeper.conf: send NKeeper's log (and with it the audit lines) to your log server
+if $programname == 'nkeeper' then @@logs.example.com:514
+```
+
+or `systemd-journal-upload`, or your log agent reading `journalctl -u nkeeper`. Set `Auditing__WriteToLog=false` to keep the trail in the database only.
+
 ## Logs
 
 | Install | API log | Web server |

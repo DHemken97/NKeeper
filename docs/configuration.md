@@ -55,6 +55,7 @@ The API reads `appsettings.json`, `appsettings.{Environment}.json`, user secrets
 | `Auditing__MaxRecordingMegabytes` | `50` | A recording stops growing at this size (the session goes on) |
 | `Auditing__RetentionDays` | `365` | Audit events older than this are deleted (daily) |
 | `Auditing__RecordingRetentionDays` | `90` | Recordings older than this are deleted (daily) |
+| `Auditing__WriteToLog` | `true` | Also write each audit event to the API's log, for forwarding off the server; see [Administration](administration.md#audit-log) |
 | `Diagnostics__Directory` | set by the setup scripts and images; otherwise `NKeeper/diagnostics` in the account's local app data | Where the diagnostics file is kept. It must be writable by the API and survive upgrades. Everything else about it is on the Settings page; see [Administration](administration.md#diagnostics). |
 | `Health__Enabled` | `true` | Check every host's services in the background; see the [User guide](user-guide.md#health-and-wake-on-lan) |
 | `Health__Interval` | `00:05:00` | Time between checks (1 minute to 1 day) |

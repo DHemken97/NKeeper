@@ -27,6 +27,12 @@ public sealed class AuditSettings
     /// <summary>Recordings older than this are deleted (they're much larger than events).</summary>
     [Range(1, 36_500)]
     public int RecordingRetentionDays { get; set; } = 90;
+
+    /// <summary>
+    /// Also write each event to the service log (category <c>NKeeper.Audit</c>: journald, or the
+    /// container's output), so it can be forwarded to a log server that this one can't change.
+    /// </summary>
+    public bool WriteToLog { get; set; } = true;
 }
 
 /// <summary>The names of audited actions, as stored in <see cref="AuditEvent.Action"/>.</summary>
@@ -63,8 +69,11 @@ public sealed class AuditLog(
     IOptions<AuditSettings> settings,
     TimeProvider timeProvider,
     ILogger<AuditLog> logger,
+    ILoggerFactory loggerFactory,
     NKeeper.Api.Diagnostics.DiagnosticsLog diagnostics)
 {
+    private readonly ILogger _auditLogger = loggerFactory.CreateLogger("NKeeper.Audit");
+
     public AuditSettings Settings => settings.Value;
 
     internal NKeeper.Api.Diagnostics.DiagnosticsUsage Usage => diagnostics.Usage;
@@ -88,7 +97,7 @@ public sealed class AuditLog(
             var hostName = entry.HostName ?? (entry.HostId is { } hid
                 ? await db.Hosts.Where(h => h.Id == hid).Select(h => h.Name).FirstOrDefaultAsync(CancellationToken.None)
                 : null);
-            db.AuditEvents.Add(new AuditEvent
+            var auditEvent = new AuditEvent
             {
                 OccurredAtUtc = timeProvider.GetUtcNow(),
                 UserId = userId,
@@ -100,7 +109,18 @@ public sealed class AuditLog(
                 SessionId = entry.SessionId,
                 ClientAddress = entry.ClientAddress ?? clientAddress,
                 RecordingId = entry.RecordingId,
-            });
+            };
+
+            // Before the database write, so the log has it even when that write fails.
+            if (settings.Value.WriteToLog)
+            {
+                _auditLogger.LogInformation(
+                    "audit action={Action} user={UserName} userId={UserId} client={ClientAddress} host={HostName} hostId={HostId} session={SessionId} detail={Detail}",
+                    OneLine(auditEvent.Action), OneLine(auditEvent.UserName), auditEvent.UserId, OneLine(auditEvent.ClientAddress),
+                    OneLine(auditEvent.HostName), auditEvent.HostId, OneLine(auditEvent.SessionId), OneLine(auditEvent.Detail));
+            }
+
+            db.AuditEvents.Add(auditEvent);
 
             // Not cancellable: the action already happened, and its record must not depend on the request staying open.
             await db.SaveChangesAsync(CancellationToken.None);
@@ -113,6 +133,13 @@ public sealed class AuditLog(
         }
 
     }
+
+    /// <summary>
+    /// A value for one log line: control characters (line breaks above all) become spaces, so a name
+    /// or detail someone typed can't start a forged line in the log.
+    /// </summary>
+    internal static string? OneLine(string? value) =>
+        value is null || !value.Any(char.IsControl) ? value : string.Concat(value.Select(c => char.IsControl(c) ? ' ' : c));
 
     /// <summary>
     /// The current request's user and client address, or nothing when there's no request, or it has finished.

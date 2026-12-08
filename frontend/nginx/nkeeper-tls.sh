@@ -7,6 +7,9 @@
 #       present. Otherwise NKeeper keeps a private CA (DIR/ca.crt, to install on client machines)
 #       and issues DIR/server.crt from it, renewed when the names change or it nears expiry.
 #       Every host name also gets *.web.<name>, for web sessions (nkw-<id>.web.<name>).
+#       The CA is name-constrained to those names (and their subdomains) and to the address
+#       ranges they're in, so its key can't sign certificates for any other site. When the names
+#       move outside what the CA allows, a new CA is made (and must be installed on clients again).
 #
 #   nkeeper-tls.sh config TEMPLATE OUTPUT DIR HTTPS_LISTEN REDIRECT_LISTEN PUBLIC_HTTPS_PORT ROOT SERVER_NAMES
 #       Writes nginx's HTTPS server config from tls.conf.template, using DIR's certificate.
@@ -52,18 +55,29 @@ certificate() {
 
     umask 077
     if [ ! -s "$dir/ca.key" ] || [ ! -s "$dir/ca.crt" ]; then
-        openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -sha256 -days 3650 \
-            -keyout "$dir/ca.key" -out "$dir/ca.crt" -subj "/O=NKeeper/CN=NKeeper private CA ($first)" \
-            -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
-            -addext "keyUsage=critical,keyCertSign,cRLSign" 2>/dev/null
-        rm -f "$dir/server.crt"
+        new_ca "$dir" "$first" "$@"
+    elif ! openssl x509 -noout -ext nameConstraints -in "$dir/ca.crt" 2>/dev/null | grep -q 'Permitted'; then
+        echo "nkeeper-tls: warning: the private CA ($dir/ca.crt) has no name constraints, so its key could sign a certificate for any site that clients trusting it would accept. Delete $dir/ca.crt and $dir/ca.key (or run scripts/setup.sh --new-ca) to replace it, then install the new ca.crt on clients." >&2
     fi
 
     if [ -s "$dir/server.crt" ] && [ "$(cat "$dir/server.names" 2>/dev/null)" = "$san" ] &&
-        openssl x509 -checkend 2592000 -noout -in "$dir/server.crt" >/dev/null 2>&1; then
+        openssl x509 -checkend 2592000 -noout -in "$dir/server.crt" >/dev/null 2>&1 &&
+        openssl verify -CAfile "$dir/ca.crt" "$dir/server.crt" >/dev/null 2>&1; then
         return 0
     fi
 
+    issue "$dir" "$first" "$san"
+    # A name outside the CA's constraints (a new domain, or a public address): clients would refuse
+    # the certificate, so make a CA that covers the names now in use.
+    if ! openssl verify -CAfile "$dir/ca.crt" "$dir/server.crt" >/dev/null 2>&1; then
+        new_ca "$dir" "$first" "$@"
+        issue "$dir" "$first" "$san"
+    fi
+}
+
+# issue DIR FIRST SAN: a server certificate for SAN from DIR's CA.
+issue() {
+    dir=$1 first=$2 san=$3
     printf 'subjectAltName=%s\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\n' "$san" >"$dir/server.ext"
     openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -sha256 \
         -keyout "$dir/server.key" -out "$dir/server.csr" -subj "/O=NKeeper/CN=$first" 2>/dev/null
@@ -74,6 +88,62 @@ certificate() {
     printf '%s' "$san" >"$dir/server.names"
     chmod 644 "$dir/ca.crt" "$dir/server.crt"
     echo "nkeeper-tls: issued a certificate for $san"
+}
+
+# new_ca DIR FIRST NAME...: a private CA that may only sign for NAME... (see constraints).
+new_ca() {
+    dir=$1 first=$2
+    shift 2
+    had_ca=false
+    [ -s "$dir/ca.crt" ] && had_ca=true
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -sha256 -days 3650 \
+        -keyout "$dir/ca.key" -out "$dir/ca.crt" -subj "/O=NKeeper/CN=NKeeper private CA ($first)" \
+        -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
+        -addext "keyUsage=critical,keyCertSign,cRLSign" \
+        -addext "nameConstraints=critical,$(constraints "$@")" 2>/dev/null
+    chmod 644 "$dir/ca.crt"
+    rm -f "$dir/server.crt"
+    if $had_ca; then
+        echo "nkeeper-tls: made a new private CA: install the new $dir/ca.crt on client machines (and remove the old one)." >&2
+    fi
+}
+
+# constraints NAME...: the CA's permitted subtrees. A host name permits itself and its subdomains
+# (so *.web.<name> too); an address permits its private range (so a new DHCP lease keeps working),
+# or only itself when it's public.
+constraints() {
+    out="permitted;DNS:localhost,permitted;IP:127.0.0.0/255.0.0.0,permitted;IP:::1/$V6_HOST"
+    for name in "$@"; do
+        [ -n "$name" ] || continue
+        if is_ip "$name"; then
+            entry="IP:$(ip_range "$name")"
+        else
+            entry="DNS:${name#\*.}"
+        fi
+        case ",$out," in
+            *",permitted;$entry,"*) ;;
+            *) out="$out,permitted;$entry" ;;
+        esac
+    done
+    printf '%s' "$out"
+}
+
+V6_HOST=ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+
+# ip_range ADDRESS: the private range ADDRESS is in, as address/mask, or ADDRESS alone.
+ip_range() {
+    case "$1" in
+        10.*) echo 10.0.0.0/255.0.0.0 ;;
+        172.1[6-9].*|172.2[0-9].*|172.3[01].*) echo 172.16.0.0/255.240.0.0 ;;
+        192.168.*) echo 192.168.0.0/255.255.0.0 ;;
+        100.6[4-9].*|100.[7-9][0-9].*|100.1[01][0-9].*|100.12[0-7].*) echo 100.64.0.0/255.192.0.0 ;;
+        169.254.*) echo 169.254.0.0/255.255.0.0 ;;
+        127.*) echo 127.0.0.0/255.0.0.0 ;;
+        [Ff][CcDd]*:*) echo fc00::/fe00:: ;;
+        [Ff][Ee][89AaBb]*:*) echo fe80::/ffc0:: ;;
+        *:*) echo "$1/$V6_HOST" ;;
+        *) echo "$1/255.255.255.255" ;;
+    esac
 }
 
 config() {
