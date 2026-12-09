@@ -554,9 +554,12 @@ function credentialEntry(credential: HostCredential, detail?: string): Extract<M
   }
 }
 
-/** Tasks ▸ Scan ▸ Internal (SSH or RPC service ▸ credential) or External. */
+/** Tasks ▸ Scan ▸ Internal (SSH, RPC or RDP service ▸ credential) or External. */
 export function taskMenuEntries(host: Host, actions: Pick<HostMenuActions, 'scanInternal' | 'scanExternal' | 'wake' | 'guests'>): MenuEntry[] {
-  const ssh = host.services.map((service, index) => ({ service, index })).filter(({ service }) => service.protocol === 'Ssh' || service.protocol === 'Rpc')
+  const ssh = host.services
+    .map((service, index) => ({ service, index }))
+    .filter(({ service }) => service.protocol === 'Ssh' || service.protocol === 'Rpc' || service.protocol === 'Rdp')
+  const over = (protocol: ServiceProtocol) => (protocol === 'Rpc' ? 'Over RPC (WMI)' : protocol === 'Rdp' ? 'Over Remote Desktop (runs a script)' : 'Over SSH')
   const logins = (index: number): MenuEntry[] => [
     ...host.credentials
       .filter((c) => usedWith(c, host.services[index]) && credentialProblem(c, host.services[index].protocol) === null)
@@ -569,16 +572,21 @@ export function taskMenuEntries(host: Host, actions: Pick<HostMenuActions, 'scan
   ]
   const internal: MenuEntry =
     ssh.length === 0
-      ? { kind: 'item', label: 'Internal', detail: 'Needs an SSH or RPC service', disabled: true }
+      ? { kind: 'item', label: 'Internal', detail: 'Needs an SSH, RPC or RDP service', disabled: true }
       : {
           kind: 'item',
           label: 'Internal',
-          detail: ssh.every(({ service }) => service.protocol === 'Rpc') ? 'Over RPC (WMI)' : 'Over SSH',
+          detail: ssh.every(({ service }) => service.protocol === ssh[0].service.protocol) ? over(ssh[0].service.protocol) : 'Pick a service',
           // One SSH service: its logins directly; several: pick the service first.
           submenu:
             ssh.length === 1
               ? logins(ssh[0].index)
-              : ssh.map(({ service, index }) => ({ kind: 'item', label: serviceLabel(service), detail: servicePort(service), submenu: logins(index) })),
+              : ssh.map(({ service, index }) => ({
+                  kind: 'item',
+                  label: serviceLabel(service),
+                  detail: `${servicePort(service)} · ${over(service.protocol)}`,
+                  submenu: logins(index),
+                })),
         }
   return [
     {
