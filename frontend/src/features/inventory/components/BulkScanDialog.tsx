@@ -37,7 +37,7 @@ interface Item {
 
 type ScanProtocol = Extract<ServiceProtocol, 'Ssh' | 'Rpc' | 'Rdp'>
 
-/** The ways an internal scan can log in, lightest first: a host is scanned with the first one it has. */
+/** The ways an internal scan can log in, as the picker lists them. */
 const SCAN_PROTOCOLS: { protocol: ScanProtocol; label: string }[] = [
   { protocol: 'Ssh', label: 'SSH (Linux and Unix)' },
   { protocol: 'Rpc', label: 'RPC (WMI, Windows)' },
@@ -47,15 +47,18 @@ const SCAN_PROTOCOLS: { protocol: ScanProtocol; label: string }[] = [
 /** RDP signs in to a whole desktop session, so it is used only when chosen. */
 const DEFAULT_PROTOCOLS: ReadonlySet<ScanProtocol> = new Set(['Ssh', 'Rpc'])
 
-const describe = (protocols: ReadonlySet<ScanProtocol>) =>
-  SCAN_PROTOCOLS.filter((p) => protocols.has(p.protocol)).map((p) => PROTOCOL_INFO[p.protocol].label).join(', ') || 'no protocol'
+/** The chosen protocols as words: "SSH", "SSH or RPC", "SSH, RPC or RDP". */
+const describe = (protocols: ReadonlySet<ScanProtocol>) => {
+  const labels = SCAN_PROTOCOLS.filter((p) => protocols.has(p.protocol)).map((p) => PROTOCOL_INFO[p.protocol].label)
+  return labels.length === 0 ? 'no protocol' : labels.length === 1 ? labels[0] : `${labels.slice(0, -1).join(', ')} or ${labels[labels.length - 1]}`
+}
 
-/** The services an internal scan can log in with, as in Tasks ▸ Scan ▸ Internal, the chosen protocols only, lightest first. */
+/** The services an internal scan can log in with, as in Tasks ▸ Scan ▸ Internal: the chosen protocols only, in the host's order, Remote Desktop last (it's the heaviest). */
 const scannable = (host: Host, protocols: ReadonlySet<ScanProtocol>) =>
   host.services
     .map((service, index) => ({ service, index }))
     .filter(({ service }) => protocols.has(service.protocol as ScanProtocol))
-    .sort((a, b) => SCAN_PROTOCOLS.findIndex((p) => p.protocol === a.service.protocol) - SCAN_PROTOCOLS.findIndex((p) => p.protocol === b.service.protocol))
+    .sort((a, b) => Number(a.service.protocol === 'Rdp') - Number(b.service.protocol === 'Rdp'))
 
 const sshPortOf = (host: Host, serviceIndex: number) => {
   const service = host.services[serviceIndex]
@@ -221,7 +224,7 @@ export function BulkScanDialog({ hosts, canAddHosts, onClose, onApplied }: BulkS
               onChange={(e) => toggleProtocol(protocol, e.target.checked)}
             />
           ))}
-          <p className={styles.muted}>A host with several of these is scanned over the first one listed.</p>
+          <p className={styles.muted}>A host with several is scanned over its first SSH or RPC service, and over Remote Desktop only when it has neither.</p>
         </fieldset>
         <fieldset className={styles.group}>
           <legend className={styles.heading}>Log in with</legend>
