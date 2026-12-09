@@ -13,7 +13,7 @@ import { hostsApi } from '../api/inventoryApi'
 import { toHostDraft, toHostInput } from '../drafts'
 import { credentialNeedsPassword, credentialProblem } from '../hostMenu'
 import { scanProposals, type ScanProposal } from '../scanProposals'
-import { PROTOCOL_INFO, type Host, type InternalScanLogin, type ScanFindings, type ScannedGuest } from '../types'
+import { PROTOCOL_INFO, type Host, type InternalScanLogin, type ScanFindings, type ScannedGuest, type ServiceProtocol } from '../types'
 import styles from './ScanDialog.module.css'
 
 interface BulkScanDialogProps {
@@ -38,20 +38,38 @@ interface Item {
   findings?: ScanFindings
 }
 
-/** The services an internal scan logs in with, as in Tasks ▸ Scan ▸ Internal. */
-const scannable = (host: Host) =>
-  host.services.map((service, index) => ({ service, index })).filter(({ service }) => service.protocol === 'Ssh' || service.protocol === 'Rpc')
+type ScanProtocol = Extract<ServiceProtocol, 'Ssh' | 'Rpc' | 'Rdp'>
+
+/** The ways an internal scan can log in, lightest first: a host is scanned with the first one it has. */
+const SCAN_PROTOCOLS: { protocol: ScanProtocol; label: string }[] = [
+  { protocol: 'Ssh', label: 'SSH (Linux and Unix)' },
+  { protocol: 'Rpc', label: 'RPC (WMI, Windows)' },
+  { protocol: 'Rdp', label: 'Remote Desktop (Windows: signs in, runs a read-only script, signs out; slow)' },
+]
+
+/** RDP signs in to a whole desktop session, so it is used only when chosen. */
+const DEFAULT_PROTOCOLS: ReadonlySet<ScanProtocol> = new Set(['Ssh', 'Rpc'])
+
+const describe = (protocols: ReadonlySet<ScanProtocol>) =>
+  SCAN_PROTOCOLS.filter((p) => protocols.has(p.protocol)).map((p) => PROTOCOL_INFO[p.protocol].label).join(', ') || 'no protocol'
+
+/** The services an internal scan can log in with, as in Tasks ▸ Scan ▸ Internal, the chosen protocols only, lightest first. */
+const scannable = (host: Host, protocols: ReadonlySet<ScanProtocol>) =>
+  host.services
+    .map((service, index) => ({ service, index }))
+    .filter(({ service }) => protocols.has(service.protocol as ScanProtocol))
+    .sort((a, b) => SCAN_PROTOCOLS.findIndex((p) => p.protocol === a.service.protocol) - SCAN_PROTOCOLS.findIndex((p) => p.protocol === b.service.protocol))
 
 const sshPortOf = (host: Host, serviceIndex: number) => {
   const service = host.services[serviceIndex]
   return service.protocol === 'Ssh' ? (service.port ?? PROTOCOL_INFO.Ssh.defaultPort ?? 22) : null
 }
 
-/** The host's first SSH or RPC service with a saved login that needs no typing, and that login. */
-function savedLogin(host: Host): { login: InternalScanLogin | null; sshPort: number | null; skip?: string } {
-  const services = scannable(host)
+/** The host's first service of the chosen protocols with a saved login that needs no typing, and that login. */
+function savedLogin(host: Host, protocols: ReadonlySet<ScanProtocol>): { login: InternalScanLogin | null; sshPort: number | null; skip?: string } {
+  const services = scannable(host, protocols)
   if (services.length === 0) {
-    return { login: null, sshPort: null, skip: 'No SSH or RPC service' }
+    return { login: null, sshPort: null, skip: `No ${describe(protocols)} service` }
   }
   for (const { service, index } of services) {
     const credential = host.credentials.find((c) => credentialProblem(c, service.protocol) === null && !credentialNeedsPassword(c, service.protocol))
@@ -59,12 +77,12 @@ function savedLogin(host: Host): { login: InternalScanLogin | null; sshPort: num
       return { login: { serviceIndex: index, credentialId: credential.id }, sshPort: sshPortOf(host, index) }
     }
   }
-  return { login: null, sshPort: null, skip: 'No saved SSH or RPC login with a password (or SSH key)' }
+  return { login: null, sshPort: null, skip: `No saved ${describe(protocols)} login with a password (or SSH key)` }
 }
 
 /**
- * Internal scans of several hosts (from the bulk panel): each logs in over SSH or RPC (WMI, for
- * Windows) with its own saved login, or one login for all, a few at a time. The findings are then reviewed together and only
+ * Internal scans of several hosts (from the bulk panel): each logs in over SSH, RPC (WMI, for
+ * Windows) or, when chosen, Remote Desktop, with its own saved login, or one login for all, a few at a time. The findings are then reviewed together and only
  * the chosen ones are saved.
  */
 export function BulkScanDialog({ hosts, canAddHosts, onClose, onApplied }: BulkScanDialogProps) {
@@ -73,6 +91,7 @@ export function BulkScanDialog({ hosts, canAddHosts, onClose, onApplied }: BulkS
   const [password, setPassword] = useState('')
   const [domain, setDomain] = useState('')
   const [trustNewKeys, setTrustNewKeys] = useState(false)
+  const [protocols, setProtocols] = useState<ReadonlySet<ScanProtocol>>(DEFAULT_PROTOCOLS)
   const [items, setItems] = useState<Item[] | null>(null)
   const [setupError, setSetupError] = useState<string | null>(null)
   const cancelled = useRef(false)
@@ -84,7 +103,24 @@ export function BulkScanDialog({ hosts, canAddHosts, onClose, onApplied }: BulkS
     }
   }, [])
 
-  const readyCount = useMemo(() => hosts.filter((h) => (mode === 'saved' ? savedLogin(h).login : scannable(h).length > 0)).length, [hosts, mode])
+  const readyCount = useMemo(
+    () => hosts.filter((h) => (mode === 'saved' ? savedLogin(h, protocols).login : scannable(h, protocols).length > 0)).length,
+    [hosts, mode, protocols],
+  )
+  /** How many of the hosts have a service of each protocol. */
+  const withProtocol = (protocol: ScanProtocol) => hosts.filter((h) => h.services.some((s) => s.protocol === protocol)).length
+
+  function toggleProtocol(protocol: ScanProtocol, on: boolean) {
+    setProtocols((current) => {
+      const next = new Set(current)
+      if (on) {
+        next.add(protocol)
+      } else {
+        next.delete(protocol)
+      }
+      return next
+    })
+  }
 
   async function start() {
     if (mode === 'oneOff' && !username.trim()) {
@@ -92,15 +128,15 @@ export function BulkScanDialog({ hosts, canAddHosts, onClose, onApplied }: BulkS
       return
     }
     const initial: Item[] = hosts.map((host) => {
-      const saved = savedLogin(host)
+      const saved = savedLogin(host, protocols)
       if (mode === 'saved') {
         return { host, login: saved.login, sshPort: saved.sshPort, status: saved.login ? 'waiting' : 'skipped', message: saved.skip }
       }
-      const [first] = scannable(host)
+      const [first] = scannable(host, protocols)
       if (!first) {
-        return { host, login: null, sshPort: null, status: 'skipped', message: 'No SSH or RPC service' }
+        return { host, login: null, sshPort: null, status: 'skipped', message: `No ${describe(protocols)} service` }
       }
-      const rpcDomain = first.service.protocol === 'Rpc' && domain.trim() ? { domain: domain.trim() } : {}
+      const rpcDomain = first.service.protocol !== 'Ssh' && domain.trim() ? { domain: domain.trim() } : {}
       return {
         host,
         login: { serviceIndex: first.index, username: username.trim(), password, ...rpcDomain },
@@ -119,7 +155,8 @@ export function BulkScanDialog({ hosts, canAddHosts, onClose, onApplied }: BulkS
         let response = await hostsApi.scanInternal(item.host.id, item.login!)
         if (response.status === 'trustRequired' && response.hostKey) {
           if (!trustNewKeys) {
-            update(item.host.id, { status: 'skipped', message: 'Its SSH host key isn’t trusted yet: scan it on its own to check the key, or trust new keys.' })
+            const what = item.host.services[item.login!.serviceIndex].protocol === 'Rdp' ? 'TLS certificate' : 'SSH host key'
+            update(item.host.id, { status: 'skipped', message: `Its ${what} isn’t trusted yet: scan it on its own to check it, or trust new keys.` })
             return
           }
           response = await hostsApi.scanInternal(item.host.id, item.login!, response.hostKey.fingerprint)
@@ -155,7 +192,7 @@ export function BulkScanDialog({ hosts, canAddHosts, onClose, onApplied }: BulkS
   return (
     <Dialog
       title={title}
-      description="Each host gets one SSH or RPC (WMI) login that reads its own settings. Nothing is saved until you review the results."
+      description="Each host gets one login that reads its own settings. Nothing is saved until you review the results."
       onClose={onClose}
       footer={
         <>
@@ -171,10 +208,22 @@ export function BulkScanDialog({ hosts, canAddHosts, onClose, onApplied }: BulkS
       <div className={styles.text}>
         {setupError ? <Alert>{setupError}</Alert> : null}
         <fieldset className={styles.group}>
+          <legend className={styles.heading}>Scan over</legend>
+          {SCAN_PROTOCOLS.map(({ protocol, label }) => (
+            <Checkbox
+              key={protocol}
+              label={`${label} · ${withProtocol(protocol)} of ${hosts.length}`}
+              checked={protocols.has(protocol)}
+              onChange={(e) => toggleProtocol(protocol, e.target.checked)}
+            />
+          ))}
+          <p className={styles.muted}>A host with several of these is scanned over the first one listed.</p>
+        </fieldset>
+        <fieldset className={styles.group}>
           <legend className={styles.heading}>Log in with</legend>
           <label className={styles.choice}>
             <input type="radio" name="bulk-scan-login" checked={mode === 'saved'} onChange={() => setMode('saved')} />
-            Each host’s saved SSH or RPC login (hosts without one are skipped)
+            Each host’s saved login (hosts without one are skipped)
           </label>
           <label className={styles.choice}>
             <input type="radio" name="bulk-scan-login" checked={mode === 'oneOff'} onChange={() => setMode('oneOff')} />
@@ -186,7 +235,7 @@ export function BulkScanDialog({ hosts, canAddHosts, onClose, onApplied }: BulkS
             <TextField label="Username" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" spellCheck={false} />
             <PasswordField label="Password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
             <TextField
-              label="Domain (RPC only, optional)"
+              label="Domain (RPC and RDP only, optional)"
               value={domain}
               onChange={(e) => setDomain(e.target.value)}
               autoComplete="off"
@@ -194,10 +243,14 @@ export function BulkScanDialog({ hosts, canAddHosts, onClose, onApplied }: BulkS
             />
           </>
         ) : null}
-        <Checkbox label="Trust new SSH host keys (first connection)" checked={trustNewKeys} onChange={(e) => setTrustNewKeys(e.target.checked)} />
+        <Checkbox
+          label={protocols.has('Rdp') ? 'Trust new SSH host keys and RDP certificates (first connection)' : 'Trust new SSH host keys (first connection)'}
+          checked={trustNewKeys}
+          onChange={(e) => setTrustNewKeys(e.target.checked)}
+        />
         <p className={styles.muted}>
-          Without it, hosts NKeeper hasn’t connected to before are skipped, so you can check their keys one at a time. Changed keys are always
-          refused.
+          Without it, hosts NKeeper hasn’t connected to before are skipped, so you can check their keys one at a time. Changed keys and
+          certificates are always refused.
         </p>
       </div>
     </Dialog>

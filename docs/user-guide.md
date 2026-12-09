@@ -64,8 +64,9 @@ On a phone, the two panes show one at a time.
   Each change says how many hosts it affects. **Apply** saves them all in one go, and hosts you can't manage are left out. A plain click on a host goes back to a single host.
 
   **Internal scan…** in the same pane scans every selected host. It works like a single internal scan, a few hosts at a time:
-  - **Log in with** each host's own saved SSH login (hosts without one are skipped), or one username and password for all of them, used once and not saved.
-  - **Host keys:** hosts NKeeper hasn't connected to before are skipped by default, so you can check their keys one at a time. Tick **Trust new SSH host keys** to accept them on first connection instead. Changed keys are always refused.
+  - **Scan over** the ticked protocols: **SSH**, **RPC (WMI)** and **Remote Desktop**. Each shows how many of the selected hosts have it. SSH and RPC are ticked to start with. Remote Desktop isn't, because it signs in to a whole desktop session on each server. A host with several of these is scanned over the first one in that list.
+  - **Log in with** each host's own saved login for those protocols (hosts without one are skipped), or one username and password for all of them, used once and not saved.
+  - **Host keys:** hosts NKeeper hasn't connected to before are skipped by default, so you can check their keys (or RDP certificates) one at a time. Tick **Trust new SSH host keys** to accept them on first connection instead. Changed keys and certificates are always refused.
   - **Review:** the findings are listed host by host, with the same defaults as a single scan. VM links and new VMs found on any scanned hypervisor are listed once each, even when several nodes of a cluster report them. Hosts that weren't scanned are listed with the reason. **Apply** saves what you ticked.
 - The selection, search, grouping and sort are part of the address (e.g. `/?group=site&q=env:prod&host=<id>`), so you can bookmark or share a view. Open sessions are not part of it. Closing or reloading the browser tab while sessions are open asks first.
 
@@ -149,6 +150,22 @@ Administrators can bring in an mRemoteNG connection file with **Import** (next t
   **On the network, an internal scan is a single SSH login**, like an administrator's, so it suits places that don't allow scanning. The commands only read local state and contact no other machines. It needs Linux or another Unix with `sh`.
 
   **Windows hosts** are scanned over an **RPC** service instead (**Tasks ▸ Scan ▸ Internal**, *Over RPC (WMI)*), with a Windows login and its domain. It makes read-only WMI queries: the computer name, manufacturer and model, the Windows version, network adapters, listening TCP ports, **SQL Server instances** (from SQL Server's own registry settings: each instance's name, whether TCP/IP is on, and its static or dynamic port), enabled local accounts, logical processors, installed memory (the memory modules added up) and the BIOS serial number. WMI uses RPC on port 135 plus Windows' dynamic RPC ports, so the firewall must allow those from the NKeeper server, and the account must be allowed remote WMI (an administrator is). On Linux, NKeeper uses Impacket for this: the Docker image and the Linux installer include it.
+
+  **Windows servers that only Remote Desktop reaches** can be scanned over their **RDP** service (**Tasks ▸ Scan ▸ Internal**, *Over Remote Desktop*). This is how it works:
+  1. NKeeper signs in through its remote desktop gateway (guacd), with no browser window. The session gets a drive of NKeeper's own, `\\tsclient\NKeeper`.
+  2. NKeeper copies a read-only PowerShell script to that drive.
+  3. Once the desktop has settled, NKeeper opens the Run box (Win+R) and types the command that starts the script.
+  4. The script makes the same local queries as an RPC scan (WMI and SQL Server's registry settings). It then writes its results to the drive, deletes itself and **signs out**.
+
+  Nothing is installed or left on the server. If the account already had a session there (RDP reconnects to it), the script disconnects instead of signing out, so open work isn't lost, and the scan's notes say so.
+
+  It takes a minute or two. It needs:
+  - a login with a password;
+  - a server that allows **drive redirection**;
+  - a **US keyboard layout** on the server (the command is typed as keystrokes);
+  - an account that may open the Run box and Windows PowerShell 2.0 or later.
+
+  The server's certificate is checked the same way as for Remote Desktop sessions: the first scan asks you to confirm it. Hosts behind a jump host can't be scanned this way.
 - **External** (**Tasks ▸ Scan ▸ External**) is run by the NKeeper server against the host's saved address, after you confirm. It reads:
   - which common ports are open (SSH, RDP, VNC, web, file sharing, mail, directory and database ports);
   - the SSH banner, which often names the operating system;

@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using NKeeper.Api.Access;
 using NKeeper.Api.Auditing;
 using NKeeper.Api.Contracts.Inventory;
+using NKeeper.Api.Desktop;
 using NKeeper.Api.Inventory.Scanning;
 using NKeeper.Api.RemoteSessions;
 using NKeeper.Api.Security;
@@ -29,7 +30,9 @@ public sealed class HostScanController(HostAccess access) : ControllerBase
 
     /// <summary>
     /// Internal scan: logs in over SSH and reads the host's own state (hostname, OS, MAC address,
-    /// listening ports, local users). On the network it is a single SSH connection.
+    /// listening ports, local users). On the network it is a single SSH connection. Windows hosts
+    /// are read over RPC (WMI), or, where only Remote Desktop reaches them, by signing in over RDP
+    /// and running a read-only script there (<see cref="RdpCollection"/>).
     /// </summary>
     [Audit("host.scan", Detail = "internal")]
     [HttpPost("internal")]
@@ -50,6 +53,20 @@ public sealed class HostScanController(HostAccess access) : ControllerBase
             var user = RequestUser.From(User);
             var protocol = (await access.Visible(user).AsNoTracking().Where(h => h.Id == id).Select(h => h.Services).FirstOrDefaultAsync(cancellationToken))
                 ?.OrderBy(s => s.Position).ElementAtOrDefault(request.ServiceIndex)?.Protocol;
+
+            if (protocol == ServiceProtocol.Rdp)
+            {
+                var rdpTarget = await resolver.ResolveAsync(request with { HostId = id }, user, ServiceProtocol.Rdp, 3389, cancellationToken, request.Domain);
+                SessionChecks.RefuseJumpHost(rdpTarget, "Scans over Remote Desktop");
+                if (rdpTarget.Password is null)
+                {
+                    throw new SessionException(SessionErrorCodes.MissingSecret, "Remote Desktop needs a password, and this credential has none.");
+                }
+
+                var collection = services.GetRequiredService<RdpCollection>();
+                var identity = await collection.VerifyCertificateAsync(rdpTarget, request.TrustFingerprint, user.Id, cancellationToken);
+                return new ScanResponse("ready", await collection.RunAsync(rdpTarget, identity, cancellationToken), null);
+            }
 
             if (protocol == ServiceProtocol.Rpc)
             {

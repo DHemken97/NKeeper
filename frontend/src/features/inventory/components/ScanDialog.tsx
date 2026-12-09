@@ -80,6 +80,7 @@ export function ScanDialog({ host, kind, login, onClose, onApplied, canAddHosts 
   const title = kind === 'internal' ? `Internal scan of ${host.name}` : `External scan of ${host.name}`
   const scanService = login ? host.services[login.serviceIndex] : undefined
   const sshPort = scanService?.protocol === 'Ssh' ? (scanService.port ?? PROTOCOL_INFO.Ssh.defaultPort ?? 22) : null
+  const overRdp = scanService?.protocol === 'Rdp'
 
   if (phase.kind === 'results') {
     return (
@@ -98,7 +99,13 @@ export function ScanDialog({ host, kind, login, onClose, onApplied, canAddHosts 
   return (
     <Dialog
       title={title}
-      description={kind === 'internal' ? 'One login that reads the host’s own settings.' : `From the NKeeper server to ${primaryAddress(host)}.`}
+      description={
+        kind === 'external'
+          ? `From the NKeeper server to ${primaryAddress(host)}.`
+          : overRdp
+            ? 'Signs in over Remote Desktop, runs a read-only script from NKeeper’s drive, then signs out.'
+            : 'One login that reads the host’s own settings.'
+      }
       onClose={onClose}
       footer={
         <>
@@ -130,16 +137,32 @@ export function ScanDialog({ host, kind, login, onClose, onApplied, canAddHosts 
       {phase.kind === 'scanning' ? (
         <div className={styles.status}>
           <Spinner />
-          <span>{kind === 'internal' ? 'Logging in and reading the host’s settings…' : 'Probing ports…'}</span>
+          <span>
+            {kind === 'external'
+              ? 'Probing ports…'
+              : overRdp
+                ? 'Signing in over Remote Desktop and running the collection script. This takes a minute or two…'
+                : 'Logging in and reading the host’s settings…'}
+          </span>
         </div>
       ) : null}
       {phase.kind === 'trust' ? (
         <div className={styles.text}>
-          <p>This is the first SSH connection to {host.name}. Check its host key before NKeeper logs in:</p>
-          <p className={styles.fingerprint}>
-            {phase.algorithm} SHA256:{phase.fingerprint}
-          </p>
-          <p className={styles.muted}>The key is then trusted for SSH sessions too.</p>
+          {overRdp ? (
+            <>
+              <p>This is the first Remote Desktop connection to {host.name}. Check its certificate before NKeeper signs in:</p>
+              <p className={styles.fingerprint}>SHA-256 {phase.fingerprint}</p>
+              <p className={styles.muted}>The certificate is then trusted for Remote Desktop sessions too.</p>
+            </>
+          ) : (
+            <>
+              <p>This is the first SSH connection to {host.name}. Check its host key before NKeeper logs in:</p>
+              <p className={styles.fingerprint}>
+                {phase.algorithm} SHA256:{phase.fingerprint}
+              </p>
+              <p className={styles.muted}>The key is then trusted for SSH sessions too.</p>
+            </>
+          )}
         </div>
       ) : null}
       {phase.kind === 'failed' ? <Alert>{phase.message}</Alert> : null}

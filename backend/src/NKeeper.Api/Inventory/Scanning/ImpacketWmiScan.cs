@@ -13,7 +13,7 @@ internal static class ImpacketWmiScan
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(60);
 
     public static async Task<ScanFindings> RunAsync(SessionTarget target, CancellationToken cancellationToken) =>
-        Parse(target, await ImpacketHelper.RunAsync(
+        Parse(target.Address, await ImpacketHelper.RunAsync(
             Path.Combine("Inventory", "Scanning", "wmi_scan.py"),
             new { host = target.Address, username = target.Username, password = target.Password, domain = target.Domain },
             Timeout,
@@ -21,9 +21,14 @@ internal static class ImpacketWmiScan
             "The host didn't finish the scan in time.",
             cancellationToken));
 
-    private static ScanFindings Parse(SessionTarget target, JsonElement root)
+    /// <summary>
+    /// Turns the helper's JSON into findings. The RDP collection script (rdp_collect.ps1) writes the
+    /// same shape, so its results are read here too.
+    /// </summary>
+    /// <param name="reachedAt">The address NKeeper reached the host on.</param>
+    internal static ScanFindings Parse(string reachedAt, JsonElement root)
     {
-        var notes = root.GetProperty("notes").EnumerateArray().Select(n => n.GetString()!).ToList();
+        var notes = Rows(root, "notes").Select(n => n.GetString()).OfType<string>().ToList();
         var system = Rows(root, "system").FirstOrDefault();
         var os = Rows(root, "os").FirstOrDefault();
         var hostname = Text(system, "DNSHostName") ?? Text(system, "Name");
@@ -32,7 +37,7 @@ internal static class ImpacketWmiScan
         var adapters = Rows(root, "adapters")
             .Select(a => (Ips: a.TryGetProperty("IPAddress", out var ips) && ips.ValueKind == JsonValueKind.Array ? ips.EnumerateArray().Select(i => i.GetString()!).ToArray() : [], Mac: Text(a, "MACAddress")))
             .ToList();
-        var (ip, mac) = WmiMapping.FindAddress(adapters, target.Address, notes);
+        var (ip, mac) = WmiMapping.FindAddress(adapters, reachedAt, notes);
 
         var ports = Rows(root, "ports")
             .Where(p => !WmiMapping.IsLoopback(Text(p, "LocalAddress")) && p.TryGetProperty("LocalPort", out var port) && port.ValueKind == JsonValueKind.Number)
