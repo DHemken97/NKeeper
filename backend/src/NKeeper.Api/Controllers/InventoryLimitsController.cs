@@ -39,6 +39,8 @@ public sealed class InventoryLimitsController(NKeeperDbContext db, TimeProvider 
         limits.MaxTagsPerHost = request.MaxTagsPerHost;
         limits.ScanUsersPreselectedUpTo = request.ScanUsersPreselectedUpTo;
         limits.ZipReserveGigabytes = request.ZipReserveGigabytes;
+        limits.BulkScanParallel = request.BulkScanParallel;
+        limits.BulkRdpScanParallel = request.BulkRdpScanParallel;
         limits.UpdatedAtUtc = timeProvider.GetUtcNow();
         limits.UpdatedByUserId = User.GetUserId();
         await db.SaveChangesAsync(cancellationToken);

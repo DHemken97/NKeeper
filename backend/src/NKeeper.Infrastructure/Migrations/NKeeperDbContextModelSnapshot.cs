@@ -870,6 +870,12 @@ namespace NKeeper.Infrastructure.Migrations
                     b.Property<int>("Id")
                         .HasColumnType("integer");
 
+                    b.Property<int>("BulkRdpScanParallel")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("BulkScanParallel")
+                        .HasColumnType("integer");
+
                     b.Property<int>("MaxCredentialsPerHost")
                         .HasColumnType("integer");
 

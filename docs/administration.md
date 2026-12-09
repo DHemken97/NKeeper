@@ -100,9 +100,13 @@ With email set up, **Email 2FA challenge code** can be turned on for any user, w
 | Credentials per host | 100 | 1000 |
 | Tags per host | 50 | 500 |
 | Users a scan ticks for you | 10 | 1000 |
+| Hosts a bulk scan runs at once (SSH and RPC) | 4 | 32 |
+| Hosts a bulk scan runs at once over Remote Desktop | 2 | 16 |
 | Disk space to keep free when zipping (GB) | 5 | 1000 |
 
 **Users a scan ticks for you:** when a scan finds more new local users than this, they all start unticked, and you tick the ones you want as credentials. At 0 they're never ticked. Lowering a limit doesn't touch hosts that already have more: they can still be edited and saved, but can't gain more until they're under it. Changes are audited (`settings.limits`).
+
+**Hosts a bulk scan runs at once:** an internal scan of several hosts (from the bulk panel) scans this many at the same time. Remote Desktop scans have their own, smaller number, on top of the SSH and RPC ones, because each holds a whole desktop session in guacd for a minute or two. Raise them for large batches if the NKeeper server and guacd have room.
 
 **Disk space to keep free when zipping:** a folder download is zipped in the NKeeper server's temp folder first. It's refused if the folder's size plus this amount is more than that disk has free. The check uses the folder's full size, without allowing for compression, and only runs when the download starts, so several at once can still use more. At 0 a folder may use all the free space.
 

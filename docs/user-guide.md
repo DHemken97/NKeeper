@@ -63,7 +63,7 @@ On a phone, the two panes show one at a time.
 
   Each change says how many hosts it affects. **Apply** saves them all in one go, and hosts you can't manage are left out. A plain click on a host goes back to a single host.
 
-  **Internal scan…** in the same pane scans every selected host. It works like a single internal scan, a few hosts at a time:
+  **Internal scan…** in the same pane scans every selected host. It works like a single internal scan, a few hosts at a time (4 over SSH or RPC plus 2 over Remote Desktop, unless an administrator changed them in **Settings ▸ Limits**):
   - **Scan over** the ticked protocols: **SSH**, **RPC (WMI)** and **Remote Desktop**. Each shows how many of the selected hosts have it. SSH and RPC are ticked to start with. Remote Desktop isn't, because it signs in to a whole desktop session on each server. A host with several of these is scanned over the first one in that list.
   - **Log in with** each host's own saved login for those protocols (hosts without one are skipped), or one username and password for all of them, used once and not saved.
   - **Host keys:** hosts NKeeper hasn't connected to before are skipped by default, so you can check their keys (or RDP certificates) one at a time. Tick **Trust new SSH host keys** to accept them on first connection instead. Changed keys and certificates are always refused.

@@ -18,6 +18,8 @@ public sealed class InventoryLimits
     public const int DefaultMaxTagsPerHost = 50;
     public const int DefaultScanUsersPreselectedUpTo = 10;
     public const int DefaultZipReserveGigabytes = 5;
+    public const int DefaultBulkScanParallel = 4;
+    public const int DefaultBulkRdpScanParallel = 2;
 
     /// <summary>The most a setting may be raised to: past these, the host editor and its requests get unwieldy.</summary>
     public const int CeilingServices = 1000;
@@ -25,6 +27,8 @@ public sealed class InventoryLimits
     public const int CeilingTags = 500;
     public const int CeilingScanUsers = 1000;
     public const int CeilingZipReserveGigabytes = 1000;
+    public const int CeilingBulkScanParallel = 32;
+    public const int CeilingBulkRdpScanParallel = 16;
 
     public int Id { get; set; } = SingletonId;
 
@@ -42,6 +46,15 @@ public sealed class InventoryLimits
 
     /// <summary>A folder is only zipped for download if the server would still have this much free beyond the folder's size.</summary>
     public int ZipReserveGigabytes { get; set; } = DefaultZipReserveGigabytes;
+
+    /// <summary>Bulk internal scans: how many hosts are scanned over SSH or RPC at the same time.</summary>
+    public int BulkScanParallel { get; set; } = DefaultBulkScanParallel;
+
+    /// <summary>
+    /// Bulk internal scans: how many hosts are scanned over Remote Desktop at the same time (on top of
+    /// SSH and RPC ones). Each holds a whole desktop session in guacd for a minute or two.
+    /// </summary>
+    public int BulkRdpScanParallel { get; set; } = DefaultBulkRdpScanParallel;
 
     public DateTimeOffset? UpdatedAtUtc { get; set; }
 

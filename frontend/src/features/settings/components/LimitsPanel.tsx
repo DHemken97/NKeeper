@@ -7,17 +7,19 @@ import { limitsApi, setInventoryLimits, type InventoryLimits } from '../../inven
 import styles from '../../transfer/pages/TransferPage.module.css'
 import own from '../pages/SettingsPage.module.css'
 
-const FIELDS = ['maxServicesPerHost', 'maxCredentialsPerHost', 'maxTagsPerHost', 'scanUsersPreselectedUpTo', 'zipReserveGigabytes']
+const FIELDS = ['maxServicesPerHost', 'maxCredentialsPerHost', 'maxTagsPerHost', 'scanUsersPreselectedUpTo', 'zipReserveGigabytes', 'bulkScanParallel', 'bulkRdpScanParallel']
 
 const dateTimeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
-/** Settings ▸ Limits: how much a host may hold, how many found users a scan ticks for you, and the disk space folder downloads leave free. */
+/** Settings ▸ Limits: how much a host may hold, how scans pick and run, and the disk space folder downloads leave free. */
 export function LimitsPanel({ saved }: { saved: InventoryLimits }) {
   const [services, setServices] = useState(String(saved.maxServicesPerHost))
   const [credentials, setCredentials] = useState(String(saved.maxCredentialsPerHost))
   const [tags, setTags] = useState(String(saved.maxTagsPerHost))
   const [scanUsers, setScanUsers] = useState(String(saved.scanUsersPreselectedUpTo))
   const [zipReserve, setZipReserve] = useState(String(saved.zipReserveGigabytes))
+  const [bulkScan, setBulkScan] = useState(String(saved.bulkScanParallel))
+  const [bulkRdpScan, setBulkRdpScan] = useState(String(saved.bulkRdpScanParallel))
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [message, setMessage] = useState<{ kind: 'info' | 'error'; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -35,6 +37,8 @@ export function LimitsPanel({ saved }: { saved: InventoryLimits }) {
         maxTagsPerHost: Number(tags),
         scanUsersPreselectedUpTo: Number(scanUsers),
         zipReserveGigabytes: Number(zipReserve),
+        bulkScanParallel: Number(bulkScan),
+        bulkRdpScanParallel: Number(bulkRdpScan),
       })
       setInventoryLimits(next)
       setSavedAt(next.updatedAtUtc)
@@ -55,7 +59,8 @@ export function LimitsPanel({ saved }: { saved: InventoryLimits }) {
           Limits
         </h2>
         <p className={styles.hint}>
-          How much one host may hold, how scans pre-select the users they find, and the disk space folder downloads leave free.
+          How much one host may hold, how scans pre-select the users they find, how many hosts a bulk scan runs at once, and the disk space
+          folder downloads leave free.
           {savedAt ? ` Last saved ${dateTimeFormat.format(new Date(savedAt))}.` : ' Using the defaults.'}
         </p>
       </div>
@@ -100,6 +105,26 @@ export function LimitsPanel({ saved }: { saved: InventoryLimits }) {
           onChange={(e) => setScanUsers(e.target.value)}
           error={errors.scanUsersPreselectedUpTo}
           hint="When a scan finds more new users than this, they all start unticked. 0: never ticked."
+        />
+        <TextField
+          label="Hosts a bulk scan runs at once (SSH and RPC)"
+          type="number"
+          min={1}
+          max={saved.ceilingBulkScanParallel}
+          value={bulkScan}
+          onChange={(e) => setBulkScan(e.target.value)}
+          error={errors.bulkScanParallel}
+          hint={`Internal scans of several hosts, from the bulk panel. Up to ${saved.ceilingBulkScanParallel}.`}
+        />
+        <TextField
+          label="Hosts a bulk scan runs at once over Remote Desktop"
+          type="number"
+          min={1}
+          max={saved.ceilingBulkRdpScanParallel}
+          value={bulkRdpScan}
+          onChange={(e) => setBulkRdpScan(e.target.value)}
+          error={errors.bulkRdpScanParallel}
+          hint={`On top of the SSH and RPC ones. Each signs in to a whole desktop session for a minute or two. Up to ${saved.ceilingBulkRdpScanParallel}.`}
         />
         <TextField
           label="Disk space to keep free when zipping (GB)"

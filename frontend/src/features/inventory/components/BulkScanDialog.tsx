@@ -26,9 +26,6 @@ interface BulkScanDialogProps {
   onApplied: (host: Host) => void
 }
 
-/** Hosts scanned at the same time. */
-const PARALLEL = 4
-
 interface Item {
   host: Host
   login: InternalScanLogin | null
@@ -95,6 +92,7 @@ export function BulkScanDialog({ hosts, canAddHosts, onClose, onApplied }: BulkS
   const [items, setItems] = useState<Item[] | null>(null)
   const [setupError, setSetupError] = useState<string | null>(null)
   const cancelled = useRef(false)
+  const { bulkScanParallel, bulkRdpScanParallel } = useInventoryLimits()
 
   useEffect(() => {
     cancelled.current = false
@@ -148,7 +146,13 @@ export function BulkScanDialog({ hosts, canAddHosts, onClose, onApplied }: BulkS
 
     const update = (id: string, patch: Partial<Item>) =>
       !cancelled.current && setItems((current) => current?.map((item) => (item.host.id === id ? { ...item, ...patch } : item)) ?? current)
-    const queue = initial.filter((item) => item.status === 'waiting')
+    // Remote Desktop scans have their own, smaller pool: each holds a desktop session in guacd.
+    const waiting = initial.filter((item) => item.status === 'waiting')
+    const isRdp = (item: Item) => item.host.services[item.login!.serviceIndex].protocol === 'Rdp'
+    const pools = [
+      { queue: waiting.filter((item) => !isRdp(item)), size: bulkScanParallel },
+      { queue: waiting.filter(isRdp), size: bulkRdpScanParallel },
+    ]
     const scanOne = async (item: Item) => {
       update(item.host.id, { status: 'scanning' })
       try {
@@ -166,12 +170,12 @@ export function BulkScanDialog({ hosts, canAddHosts, onClose, onApplied }: BulkS
         update(item.host.id, { status: 'failed', message: error instanceof ApiError ? error.message : 'The scan failed.' })
       }
     }
-    const worker = async () => {
+    const worker = async (queue: Item[]) => {
       for (let item = queue.shift(); item && !cancelled.current; item = queue.shift()) {
         await scanOne(item)
       }
     }
-    await Promise.all(Array.from({ length: Math.min(PARALLEL, queue.length) }, worker))
+    await Promise.all(pools.flatMap(({ queue, size }) => Array.from({ length: Math.min(Math.max(1, size), queue.length) }, () => worker(queue))))
   }
 
   const finished = items !== null && items.every((item) => item.status !== 'waiting' && item.status !== 'scanning')

@@ -19,6 +19,8 @@ const defaultRoutes: Record<string, Handler> = {
       maxTagsPerHost: 50,
       scanUsersPreselectedUpTo: 10,
       zipReserveGigabytes: 5,
+      bulkScanParallel: 4,
+      bulkRdpScanParallel: 2,
       updatedAtUtc: null,
       ceilingServices: 1000,
       ceilingCredentials: 1000,

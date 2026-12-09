@@ -37,6 +37,8 @@ public sealed class InventoryLimitsTests(PostgresServerFixture postgres) : IAsyn
         Assert.Equal(100, limits.GetProperty("maxServicesPerHost").GetInt32());
         Assert.Equal(10, limits.GetProperty("scanUsersPreselectedUpTo").GetInt32());
         Assert.Equal(5, limits.GetProperty("zipReserveGigabytes").GetInt32());
+        Assert.Equal(4, limits.GetProperty("bulkScanParallel").GetInt32());
+        Assert.Equal(2, limits.GetProperty("bulkRdpScanParallel").GetInt32());
         Assert.Equal(HttpStatusCode.Created, (await admin.SendJsonAsync(HttpMethod.Post, "/api/hosts", Host("many", 40), Ct)).StatusCode);
     }
 
@@ -57,6 +59,23 @@ public sealed class InventoryLimitsTests(PostgresServerFixture postgres) : IAsyn
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.SendJsonAsync(HttpMethod.Put, "/api/admin/limits", Limits(services: 1001), Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.SendJsonAsync(HttpMethod.Put, "/api/admin/limits", new { zipReserveGigabytes = -1 }, Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.SendJsonAsync(HttpMethod.Put, "/api/admin/limits", new { zipReserveGigabytes = 1001 }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.SendJsonAsync(HttpMethod.Put, "/api/admin/limits", new { bulkScanParallel = 0 }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.SendJsonAsync(HttpMethod.Put, "/api/admin/limits", new { bulkRdpScanParallel = 17 }, Ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Bulk_scan_parallelism_is_saved()
+    {
+        using var admin = await _factory.CreateSignedInClientAsync(Ct);
+
+        var saved = await (await admin.SendJsonAsync(HttpMethod.Put, "/api/admin/limits", new { bulkScanParallel = 12, bulkRdpScanParallel = 3 }, Ct))
+            .EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal(12, saved.GetProperty("bulkScanParallel").GetInt32());
+        Assert.Equal(32, saved.GetProperty("ceilingBulkScanParallel").GetInt32());
+
+        var read = await admin.GetFromJsonAsync<JsonElement>("/api/settings/limits", Ct);
+        Assert.Equal(12, read.GetProperty("bulkScanParallel").GetInt32());
+        Assert.Equal(3, read.GetProperty("bulkRdpScanParallel").GetInt32());
     }
 
     [Fact]

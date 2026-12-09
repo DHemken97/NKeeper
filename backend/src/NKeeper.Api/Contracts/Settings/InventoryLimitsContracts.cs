@@ -10,6 +10,8 @@ public sealed record InventoryLimitsResponse(
     int MaxTagsPerHost,
     int ScanUsersPreselectedUpTo,
     int ZipReserveGigabytes,
+    int BulkScanParallel,
+    int BulkRdpScanParallel,
     DateTimeOffset? UpdatedAtUtc)
 {
     public int CeilingServices => InventoryLimits.CeilingServices;
@@ -22,8 +24,13 @@ public sealed record InventoryLimitsResponse(
 
     public int CeilingZipReserveGigabytes => InventoryLimits.CeilingZipReserveGigabytes;
 
+    public int CeilingBulkScanParallel => InventoryLimits.CeilingBulkScanParallel;
+
+    public int CeilingBulkRdpScanParallel => InventoryLimits.CeilingBulkRdpScanParallel;
+
     public static InventoryLimitsResponse From(InventoryLimits limits) =>
-        new(limits.MaxServicesPerHost, limits.MaxCredentialsPerHost, limits.MaxTagsPerHost, limits.ScanUsersPreselectedUpTo, limits.ZipReserveGigabytes, limits.UpdatedAtUtc);
+        new(limits.MaxServicesPerHost, limits.MaxCredentialsPerHost, limits.MaxTagsPerHost, limits.ScanUsersPreselectedUpTo, limits.ZipReserveGigabytes,
+            limits.BulkScanParallel, limits.BulkRdpScanParallel, limits.UpdatedAtUtc);
 }
 
 public sealed record InventoryLimitsRequest
@@ -44,4 +51,10 @@ public sealed record InventoryLimitsRequest
     /// <summary>0: a folder may use all the free space.</summary>
     [Range(0, InventoryLimits.CeilingZipReserveGigabytes, ErrorMessage = "Between 0 and 1000 GB.")]
     public int ZipReserveGigabytes { get; init; } = InventoryLimits.DefaultZipReserveGigabytes;
+
+    [Range(1, InventoryLimits.CeilingBulkScanParallel, ErrorMessage = "Between 1 and 32 hosts.")]
+    public int BulkScanParallel { get; init; } = InventoryLimits.DefaultBulkScanParallel;
+
+    [Range(1, InventoryLimits.CeilingBulkRdpScanParallel, ErrorMessage = "Between 1 and 16 hosts.")]
+    public int BulkRdpScanParallel { get; init; } = InventoryLimits.DefaultBulkRdpScanParallel;
 }
