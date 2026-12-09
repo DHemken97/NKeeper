@@ -12,7 +12,8 @@ namespace NKeeper.Api.Inventory.Scanning;
 /// An internal scan: one SSH connection to the host running one read-only shell script, which reads
 /// the host's own state (hostname, OS, network interfaces, listening ports, local users). It sends
 /// nothing to the network itself, so on the wire it is just an SSH login, like any admin's.
-/// Linux and other Unix systems with a POSIX shell are supported.
+/// Linux and other Unix systems with a POSIX shell are supported. A login that lands in Windows
+/// (OpenSSH for Windows: cmd or PowerShell) is scanned with <see cref="WindowsSshScan"/> instead.
 /// </summary>
 internal static class InternalScan
 {
@@ -112,8 +113,15 @@ internal static class InternalScan
 
     private static readonly string[] NoLoginShells = ["nologin", "false", "sync", "shutdown", "halt"];
 
-    public static async Task<ScanFindings> RunAsync(SshClient client, CancellationToken cancellationToken)
+    /// <param name="reachedAt">The address NKeeper reached the host on (Windows' network adapters are matched to it).</param>
+    public static async Task<ScanFindings> RunAsync(SshClient client, string reachedAt, CancellationToken cancellationToken)
     {
+        var shell = await WindowsSshScan.DetectAsync(client, cancellationToken);
+        if (shell.IsWindows)
+        {
+            return await WindowsSshScan.RunAsync(client, reachedAt, shell, cancellationToken);
+        }
+
         // Run with sh whatever the login shell is (bash, zsh, fish...).
         using var command = client.CreateCommand($"sh -c '{Script.Replace("'", "'\\''", StringComparison.Ordinal)}'");
         command.CommandTimeout = CommandTimeout;
@@ -126,7 +134,8 @@ internal static class InternalScan
             throw new SessionException(SessionErrorCodes.Timeout, "The host didn't finish the scan in time.");
         }
 
-        return Parse(command.Result);
+        var findings = Parse(command.Result);
+        return shell.Shell is { } name ? findings with { Notes = [.. findings.Notes, $"SSH logged in to {name}; the scan ran with sh."] } : findings;
     }
 
     /// <summary>Turns the script's output into findings.</summary>
@@ -138,7 +147,7 @@ internal static class InternalScan
         {
             throw new SessionException(
                 SessionErrorCodes.ConnectionFailed,
-                "The host didn't run the scan. Internal scans support Linux and other Unix systems (they need a POSIX shell, sh); Windows isn't supported yet.");
+                "The host didn't run the scan. Internal scans over SSH need a POSIX shell (sh) on Linux and other Unix systems, or Windows PowerShell on Windows.");
         }
 
         var notes = new List<string>();

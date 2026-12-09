@@ -30,7 +30,7 @@
 
   <ItemGroup>
     <Content Include="Inventory\Scanning\wmi_scan.py" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="Inventory\Scanning\rdp_collect.ps1" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Inventory\Scanning\windows_collect.ps1" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="EventLogs\wmi_event_log.py" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

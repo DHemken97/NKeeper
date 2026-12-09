@@ -1,13 +1,17 @@
-# NKeeper's internal scan over Remote Desktop, for Windows servers RDP is the only way to reach.
+# NKeeper's internal scan of a Windows host from inside it: read-only local queries (WMI and the
+# registry) that make one JSON document, the same shape as wmi_scan.py's. Nothing is installed or
+# changed, and nothing on the network is probed. Two ways in (__MODE__):
 #
-# NKeeper uploads this script to its redirected drive (\\tsclient\NKeeper) and starts it from the
-# Run box. It makes read-only local queries (WMI and the registry), writes one JSON document, the
-# same shape as wmi_scan.py's, into the drive's Download folder (which hands it to NKeeper), deletes
-# itself and signs out. Nothing is installed or changed, and nothing on the network is probed.
+#   rdp     NKeeper uploads this script to its redirected drive (\\tsclient\NKeeper) and starts it
+#           from the Run box. The results go into the drive's Download folder (which hands them to
+#           NKeeper); then the script deletes itself and signs out.
+#   stdout  NKeeper logs in over SSH (OpenSSH for Windows) and sends this script to PowerShell's
+#           stdin. The results are printed between "@@nkeeper-json" and "@@end" lines.
 #
 # __ID__ is replaced with the run's id. Windows PowerShell 2.0 and later (no ConvertTo-Json there).
 
 $ErrorActionPreference = 'Stop'
+$mode = '__MODE__'
 $id = '__ID__'
 $drive = '\\tsclient\NKeeper'
 $download = Join-Path $drive 'Download'
@@ -82,13 +86,16 @@ function Get-SqlInstances {
     return , $instances
 }
 
-# Signing out ends this session. A session the account already had (RDP reconnects to it) may
-# hold someone's work, so that one is only disconnected.
-$sessionId = (Get-Process -Id $PID).SessionId
-$shell = @(Get-Process explorer -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $sessionId } | Sort-Object StartTime)
-$ownSession = $shell.Count -eq 0 -or ($started - $shell[0].StartTime).TotalMinutes -lt 10
+$ownSession = $true
+if ($mode -eq 'rdp') {
+    # Signing out ends this session. A session the account already had (RDP reconnects to it) may
+    # hold someone's work, so that one is only disconnected.
+    $sessionId = (Get-Process -Id $PID).SessionId
+    $shell = @(Get-Process explorer -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $sessionId } | Sort-Object StartTime)
+    $ownSession = $shell.Count -eq 0 -or ($started - $shell[0].StartTime).TotalMinutes -lt 10
+    Write-Drive "started-$id.txt" 'started'
+}
 
-Write-Drive "started-$id.txt" 'started'
 try {
     $notes = New-Object Collections.ArrayList
     $result = @{}
@@ -116,6 +123,14 @@ try {
     $json = ConvertTo-JsonText $result
 } catch {
     $json = ConvertTo-JsonText @{ error = "The collection script failed on the server: $($_.Exception.Message)"; kind = 'error' }
+}
+
+if ($mode -ne 'rdp') {
+    # Markers, so a profile's or the shell's own output around it doesn't matter.
+    [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
+    [Console]::Out.Write("`n@@nkeeper-json`n" + $json + "`n@@end`n")
+    [Console]::Out.Flush()
+    return
 }
 
 Write-Drive "results-$id.json" $json

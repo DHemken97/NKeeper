@@ -88,7 +88,7 @@ public sealed class HostScanController(HostAccess access) : ControllerBase
                 .ResolveAsync(request with { HostId = id }, user, ServiceProtocol.Ssh, DefaultSshPort, cancellationToken);
             using var client = await SshCommandConnection.ConnectAsync(
                 target, request.TrustFingerprint, User.GetUserId(), services.GetRequiredService<TrustedKeyStore>(), cancellationToken);
-            var findings = await InternalScan.RunAsync(client, cancellationToken);
+            var findings = await InternalScan.RunAsync(client, target.Address, cancellationToken);
             // A hypervisor with no VMs left can still have hosts linked to it that are gone.
             var listsGuests = findings.IsKvmHost && !findings.GuestListIncomplete;
             if (findings.Guests.Count > 0 || findings.Neighbors.Count > 0 || findings.ClusterNodes.Count > 0 || listsGuests)

@@ -231,7 +231,7 @@ public sealed class HostScanTests(PostgresServerFixture postgres, SshServerFixtu
     public void HostsWithoutAPosixShell_AreExplained()
     {
         var error = Assert.Throws<SessionException>(() => InternalScan.Parse("'sh' is not recognized as an internal or external command"));
-        Assert.Contains("Windows isn't supported yet", error.Message, StringComparison.Ordinal);
+        Assert.Contains("Windows PowerShell on Windows", error.Message, StringComparison.Ordinal);
     }
 
     [Theory]

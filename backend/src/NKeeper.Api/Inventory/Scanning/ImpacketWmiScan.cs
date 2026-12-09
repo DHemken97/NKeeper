@@ -22,7 +22,7 @@ internal static class ImpacketWmiScan
             cancellationToken));
 
     /// <summary>
-    /// Turns the helper's JSON into findings. The RDP collection script (rdp_collect.ps1) writes the
+    /// Turns the helper's JSON into findings. The RDP collection script (windows_collect.ps1) writes the
     /// same shape, so its results are read here too.
     /// </summary>
     /// <param name="reachedAt">The address NKeeper reached the host on.</param>

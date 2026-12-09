@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 using Microsoft.Extensions.Options;
 using NKeeper.Api.Configuration;
 using NKeeper.Api.Contracts.Inventory;
@@ -15,7 +14,7 @@ namespace NKeeper.Api.Desktop;
 /// <summary>
 /// The internal scan for Windows servers that only Remote Desktop reaches. NKeeper signs in through
 /// guacd with no browser attached and gives the session a drive of its own (\\tsclient\NKeeper).
-/// It uploads <c>rdp_collect.ps1</c> to that drive over the Guacamole protocol, opens the Run box
+/// It uploads <c>windows_collect.ps1</c> to that drive over the Guacamole protocol, opens the Run box
 /// (Win+R) and types the command that starts it. The script reads the server's own state, writes
 /// its results into the drive's Download folder (which guacd hands to NKeeper and deletes),
 /// deletes itself and signs out. Nothing is installed on the server, and nothing is shared between
@@ -141,34 +140,11 @@ internal sealed class RdpCollection(IOptions<GuacdSettings> guacd, TrustedKeySto
     }
 
     /// <summary>The results document, or the script's own error.</summary>
-    internal static ScanFindings Parse(string reachedAt, string json)
-    {
-        try
-        {
-            using var document = JsonDocument.Parse(json);
-            var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object)
-            {
-                throw new SessionException(SessionErrorCodes.ConnectionFailed, "The collection script's results couldn't be read.");
-            }
-
-            if (root.TryGetProperty("error", out var error) && error.GetString() is { Length: > 0 } message)
-            {
-                throw new SessionException(SessionErrorCodes.ConnectionFailed, message);
-            }
-
-            var findings = ImpacketWmiScan.Parse(reachedAt, root);
-            return findings with { Notes = [.. findings.Notes, "Collected over Remote Desktop: NKeeper signed in, ran a read-only script and signed out."] };
-        }
-        catch (JsonException)
-        {
-            throw new SessionException(SessionErrorCodes.ConnectionFailed, "The collection script's results couldn't be read.");
-        }
-    }
+    internal static ScanFindings Parse(string reachedAt, string json) =>
+        WindowsCollectionScript.Parse(reachedAt, json, "Collected over Remote Desktop: NKeeper signed in, ran a read-only script and signed out.");
 
     /// <summary>The script with this run's id.</summary>
-    internal static string Script(string id) =>
-        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Inventory", "Scanning", "rdp_collect.ps1")).Replace("__ID__", id, StringComparison.Ordinal);
+    internal static string Script(string id) => WindowsCollectionScript.Text(WindowsCollectionScript.RdpMode, id);
 
     /// <summary>What is typed into the Run box (it takes up to 259 characters).</summary>
     internal static string Command(string id) =>
