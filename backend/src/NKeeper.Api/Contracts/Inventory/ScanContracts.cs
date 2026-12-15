@@ -18,7 +18,35 @@ public sealed record InternalScanRequest : SessionStartMessage
     /// <summary>Windows (RPC) scans: the domain for a one-off login.</summary>
     [StringLength(256)]
     public string? Domain { get; init; }
+
+    /// <summary>
+    /// Linux scans over SSH: how many seconds to watch for new outgoing connections (tcpdump, as root),
+    /// for the dependency map. 0 records only the connections open during the scan; null is the default.
+    /// </summary>
+    [Range(0, 300)]
+    public int? ConnectionCaptureSeconds { get; init; }
 }
+
+/// <summary>
+/// An outgoing connection an internal scan found: from the scanned host, or from one of the guests
+/// of the scanned hypervisor. Scans record them on the host that made them, for the dependency map.
+/// </summary>
+/// <param name="VirtualMachineId">The guest that made it (a VM or container of the scanned hypervisor); null for the scanned host.</param>
+/// <param name="TargetAddress">The IP address it connected to.</param>
+/// <param name="Port">The destination port.</param>
+/// <param name="Transport">"tcp" or "udp".</param>
+/// <param name="Method">"socket" (open while the scan ran) or "capture" (seen starting while the scan watched).</param>
+/// <param name="Service">The well-known name of the port, when it has one.</param>
+/// <param name="HostId">The NKeeper host it was recorded on; null when it wasn't (a guest NKeeper doesn't have).</param>
+public sealed record ScannedConnection(
+    string? VirtualMachineId,
+    string TargetAddress,
+    int Port,
+    string Transport,
+    string Method,
+    string? Service,
+    Guid? HostId = null,
+    string? HostName = null);
 
 /// <summary>A listening (internal scan) or open (external scan) TCP port, with a well-known name when there is one.</summary>
 /// <param name="Instance">For a SQL Server instance's port: its named instance (null for the default instance).</param>
@@ -167,6 +195,16 @@ public sealed record ScanFindings(
     /// <summary>Whether some of the hypervisor's VMs couldn't be listed (so a VM not found may still be there).</summary>
     [JsonIgnore]
     public bool GuestListIncomplete { get; init; }
+
+    /// <summary>
+    /// Internal scans of Linux hosts: the outgoing connections found (the host's own, and on a hypervisor
+    /// its guests'), each with the NKeeper host it was recorded on.
+    /// </summary>
+    public IReadOnlyList<ScannedConnection> Connections { get; init; } = [];
+
+    /// <summary>Every address on the scanned host's interfaces, for telling its own connections apart.</summary>
+    [JsonIgnore]
+    public IReadOnlySet<string> OwnAddresses { get; init; } = new HashSet<string>();
 }
 
 /// <param name="Status">"ready", or "trustRequired" when the SSH host key must be confirmed first (internal scans).</param>

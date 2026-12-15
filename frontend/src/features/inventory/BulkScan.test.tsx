@@ -130,7 +130,7 @@ describe('bulk internal scans', () => {
     expect(within(notScanned).getByText(/No saved SSH or RPC login/)).toBeInTheDocument()
     expect(within(notScanned).getByText(/SSH host key isn’t trusted yet/)).toBeInTheDocument()
     expect(scans.map((s) => s.hostId).sort()).toEqual(['h-web1', 'h-web2'])
-    expect(scans.find((s) => s.hostId === 'h-web1')!.body).toEqual({ serviceIndex: 0, credentialId: 'c-web1' })
+    expect(scans.find((s) => s.hostId === 'h-web1')!.body).toEqual({ serviceIndex: 0, credentialId: 'c-web1', connectionCaptureSeconds: 20 })
 
     const web1Findings = within(review).getByRole('group', { name: 'web1' })
     expect(within(web1Findings).getByRole('checkbox', { name: 'MAC address' })).toBeChecked()
@@ -160,6 +160,7 @@ describe('bulk internal scans', () => {
       serviceIndex: 0,
       username: 'admin',
       password: 's3cret',
+      connectionCaptureSeconds: 20,
       trustFingerprint: 'fp',
     })
   })
@@ -233,8 +234,8 @@ describe('bulk internal scans', () => {
     await screen.findByRole('dialog', { name: /^Scanned/ })
     expect(bodyFor(scans, 'h-win1')).toEqual({ serviceIndex: 0, credentialId: 'c-win1' })
     // Its only login is an SSH key, which RPC can't use: it's scanned over SSH instead.
-    expect(bodyFor(scans, 'h-mixed')).toEqual({ serviceIndex: 1, credentialId: 'c-mixed' })
-    expect(bodyFor(scans, 'h-web1')).toEqual({ serviceIndex: 0, credentialId: 'c-web1' })
+    expect(bodyFor(scans, 'h-mixed')).toEqual({ serviceIndex: 1, credentialId: 'c-mixed', connectionCaptureSeconds: 20 })
+    expect(bodyFor(scans, 'h-web1')).toEqual({ serviceIndex: 0, credentialId: 'c-web1', connectionCaptureSeconds: 20 })
   })
 
   it('leaves Remote Desktop out until it is ticked, and uses it only for hosts with no SSH or RPC', async () => {
@@ -258,8 +259,8 @@ describe('bulk internal scans', () => {
     await screen.findByRole('dialog', { name: /^Scanned/ })
     expect(bodyFor(scans, 'h-desk')).toEqual({ serviceIndex: 0, credentialId: 'c-desk' })
     // Its SSH service comes after the desktop one, but SSH is used.
-    expect(bodyFor(scans, 'h-both')).toEqual({ serviceIndex: 1, credentialId: 'c-both' })
-    expect(bodyFor(scans, 'h-web1')).toEqual({ serviceIndex: 0, credentialId: 'c-web1' })
+    expect(bodyFor(scans, 'h-both')).toEqual({ serviceIndex: 1, credentialId: 'c-both', connectionCaptureSeconds: 20 })
+    expect(bodyFor(scans, 'h-web1')).toEqual({ serviceIndex: 0, credentialId: 'c-web1', connectionCaptureSeconds: 20 })
   })
 
   it('gives one login’s domain only to hosts scanned over RPC', async () => {
@@ -275,6 +276,18 @@ describe('bulk internal scans', () => {
     await screen.findByRole('dialog', { name: /^Scanned/ })
     expect(bodyFor(scans, 'h-win1')).toEqual({ serviceIndex: 0, username: 'admin', password: 's3cret', domain: 'CORP' })
     expect(bodyFor(scans, 'h-mixed')).toEqual({ serviceIndex: 0, username: 'admin', password: 's3cret', domain: 'CORP' })
-    expect(bodyFor(scans, 'h-web1')).toEqual({ serviceIndex: 0, username: 'admin', password: 's3cret' })
+    expect(bodyFor(scans, 'h-web1')).toEqual({ serviceIndex: 0, username: 'admin', password: 's3cret', connectionCaptureSeconds: 20 })
+  })
+
+  it('watches new connections for as long as chosen, on SSH scans only', async () => {
+    const { scans, user } = renderWorkspace(() => jsonResponse(200, { status: 'ready', findings: findings('AA:BB:CC:00:00:03'), hostKey: null }), windowsHosts)
+
+    const setup = await scanAll(user, 'mixed', 'win1')
+    await user.selectOptions(within(setup).getByRole('combobox', { name: 'Watch new outgoing connections for' }), '2 minutes')
+    await user.click(within(setup).getByRole('button', { name: 'Scan 3 hosts' }))
+
+    await screen.findByRole('dialog', { name: /^Scanned/ })
+    expect(bodyFor(scans, 'h-web1')).toEqual({ serviceIndex: 0, credentialId: 'c-web1', connectionCaptureSeconds: 120 })
+    expect(bodyFor(scans, 'h-win1')).toEqual({ serviceIndex: 0, credentialId: 'c-win1' })
   })
 })

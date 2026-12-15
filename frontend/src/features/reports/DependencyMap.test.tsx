@@ -1,0 +1,204 @@
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { createMemoryRouter, RouterProvider } from 'react-router'
+import { describe, expect, it } from 'vitest'
+import { routes } from '../../app/router'
+import { antiforgeryRoute, jsonResponse, mockFetch } from '../../test/http'
+import { AuthProvider } from '../auth/components/AuthProvider'
+import type { Host, HostConnection } from '../inventory/types'
+import { boxEdgePoint, buildDependencyGraph, connectionsCsv, dependentsOf, grouper, layoutMap, NODE_HEIGHT, NODE_WIDTH } from './dependencyMap'
+
+const user = { id: 'u1', userName: 'bob', email: 'bob@example.com', roles: [], mustChangePassword: false }
+
+function host(id: string, name: string, ipAddress: string, extra: Partial<Host> = {}): Host {
+  return {
+    id,
+    name,
+    hostname: null,
+    ipAddress,
+    macAddress: null,
+    description: null,
+    isVirtualMachine: false,
+    hypervisorId: null,
+    virtualMachineId: null,
+    hypervisorSeenAtUtc: null,
+    cpuCores: null,
+    memoryMiB: null,
+    serialNumber: null,
+    jumpHostId: null,
+    jumpCredentialId: null,
+    zabbixHostId: null,
+    tags: [],
+    services: [],
+    credentials: [],
+    trustedKeys: [],
+    createdAtUtc: '2026-10-01T00:00:00Z',
+    updatedAtUtc: '2026-10-01T00:00:00Z',
+    version: 1,
+    canManage: true,
+    ...extra,
+  }
+}
+
+function connection(hostId: string, targetAddress: string, port: number, service: string | null, extra: Partial<HostConnection> = {}): HostConnection {
+  return {
+    hostId,
+    targetAddress,
+    port,
+    transport: 'tcp',
+    service,
+    firstSeenUtc: '2026-12-01T00:00:00Z',
+    lastSeenUtc: '2026-12-10T00:00:00Z',
+    timesSeen: 3,
+    ...extra,
+  }
+}
+
+const tag = (name: string, value: string) => ({ name, value, inheritable: true })
+
+const hosts = [
+  host('pve1', 'pve1', '10.0.0.11', { tags: [tag('cluster', 'lab')] }),
+  host('web', 'web01', '10.1.1.5', { isVirtualMachine: true, hypervisorId: 'pve1' }),
+  host('app', 'app01', '10.1.1.6', { isVirtualMachine: true, hypervisorId: 'pve1' }),
+  host('db', 'db01', '10.1.2.9', { tags: [tag('vlan', '20')] }),
+]
+
+const connections = [
+  connection('web', '10.1.1.6', 8080, 'HTTP (alternate)'),
+  connection('app', '10.1.2.9', 5432, 'PostgreSQL'),
+  connection('app', '10.1.1.53', 53, 'DNS', { transport: 'udp' }),
+  connection('db', '10.1.1.6', 9100, null, { lastSeenUtc: '2026-10-01T00:00:00Z' }),
+  connection('app', '10.1.1.6', 22, 'SSH'), // to itself: left out
+]
+
+describe('dependency graph', () => {
+  it('turns connections into arrows between hosts, and addresses NKeeper doesn’t have into nodes of their own', () => {
+    const graph = buildDependencyGraph(hosts, connections)
+
+    expect(graph.edges.map((e) => `${e.from} ${e.to} ${e.serviceKey}`).sort()).toEqual([
+      'h:app h:db tcp/5432',
+      'h:app ip:10.1.1.53 udp/53',
+      'h:db h:app tcp/9100',
+      'h:web h:app tcp/8080',
+    ])
+    expect(graph.nodes.get('ip:10.1.1.53')).toMatchObject({ hostId: null, label: '10.1.1.53' })
+    // app01 and db01 connect to each other.
+    expect(graph.edges.filter((e) => e.mutual).map((e) => e.serviceKey).sort()).toEqual(['tcp/5432', 'tcp/9100'])
+    expect(graph.services.map((s) => [s.label, s.slot])).toEqual([
+      ['DNS (53/udp)', 0],
+      ['PostgreSQL (5432/tcp)', 1],
+      ['HTTP (alternate) (8080/tcp)', 2],
+      ['Port 9100/tcp', 3],
+    ])
+  })
+
+  it('leaves out connections not seen since the chosen time', () => {
+    const graph = buildDependencyGraph(hosts, connections, new Date('2026-11-01T00:00:00Z'))
+
+    expect(graph.edges.some((e) => e.serviceKey === 'tcp/9100')).toBe(false)
+    expect(graph.edges.find((e) => e.serviceKey === 'tcp/5432')!.mutual).toBe(false)
+  })
+
+  it('groups by subnet, VM host, cluster or tag', () => {
+    const graph = buildDependencyGraph(hosts, connections)
+    const groups = (by: Parameters<typeof grouper>[0]) => {
+      const group = grouper(by, hosts)
+      return Object.fromEntries([...graph.nodes.values()].map((n) => [n.label, group(n)]))
+    }
+
+    expect(groups('subnet')).toEqual({ web01: '10.1.1.0/24', app01: '10.1.1.0/24', db01: '10.1.2.0/24', '10.1.1.53': '10.1.1.0/24' })
+    expect(groups('vmHost')).toMatchObject({ web01: 'VM host pve1', app01: 'VM host pve1', db01: 'Not a VM', '10.1.1.53': 'Not in NKeeper' })
+    expect(groups('cluster')).toMatchObject({ web01: 'Cluster lab', db01: 'No cluster' })
+    expect(groups('tag:vlan')).toMatchObject({ web01: 'No vlan', db01: 'vlan: 20' })
+  })
+
+  it('lays groups out without overlapping, each node inside its group', () => {
+    const graph = buildDependencyGraph(hosts, connections)
+    const layout = layoutMap([...graph.nodes.values()], graph.edges, grouper('subnet', hosts))
+
+    expect(layout.groups.map((g) => g.label)).toEqual(['10.1.1.0/24', '10.1.2.0/24'])
+    const [a, b] = layout.groups
+    expect(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y).toBe(true)
+    for (const node of layout.nodes.values()) {
+      const g = layout.groups.find((x) => x.label === node.group)!
+      expect(node.x).toBeGreaterThanOrEqual(g.x)
+      expect(node.x + NODE_WIDTH).toBeLessThanOrEqual(g.x + g.width)
+      expect(node.y + NODE_HEIGHT).toBeLessThanOrEqual(g.y + g.height)
+    }
+  })
+
+  it('finds everything a host’s failure could reach, through other hosts too', () => {
+    const graph = buildDependencyGraph(hosts, connections)
+
+    // web01 uses app01, which uses db01: if db01 goes down, both could be affected.
+    expect([...dependentsOf('h:db', graph.edges)].sort()).toEqual(['h:app', 'h:web'])
+    expect([...dependentsOf('h:web', graph.edges)]).toEqual([])
+  })
+
+  it('starts and ends arrows on the boxes’ edges', () => {
+    expect(boxEdgePoint({ x: 0, y: 0 }, { x: 400, y: 0 })).toEqual({ x: NODE_WIDTH, y: NODE_HEIGHT / 2 })
+    expect(boxEdgePoint({ x: 0, y: 0 }, { x: 0, y: 300 })).toEqual({ x: NODE_WIDTH / 2, y: NODE_HEIGHT })
+  })
+
+  it('exports the connections as a spreadsheet', () => {
+    const graph = buildDependencyGraph(hosts, connections)
+    const rows = connectionsCsv(graph.edges.filter((e) => e.serviceKey === 'tcp/5432'), graph.nodes).trimEnd().split('\r\n')
+
+    expect(rows).toEqual([
+      'From,From address,To,To address,Port,Transport,Service,First seen (UTC),Last seen (UTC),Times seen,Both ways',
+      'app01,10.1.1.6,db01,10.1.2.9,5432,tcp,PostgreSQL,2026-12-01T00:00:00Z,2026-12-10T00:00:00Z,3,yes',
+    ])
+  })
+})
+
+describe('dependency map report', () => {
+  function renderMap() {
+    mockFetch({
+      ...antiforgeryRoute,
+      'GET /api/auth/me': () => jsonResponse(200, user),
+      'GET /api/hosts': () => jsonResponse(200, hosts),
+      'GET /api/connections': () => jsonResponse(200, connections),
+    })
+    const router = createMemoryRouter(routes, { initialEntries: ['/reports/dependencies'] })
+    render(
+      <AuthProvider>
+        <RouterProvider router={router} />
+      </AuthProvider>,
+    )
+    return userEvent.setup()
+  }
+
+  it('draws hosts and connections, and hides a service’s arrows when its box is unchecked', async () => {
+    const person = renderMap()
+
+    expect(await screen.findByRole('button', { name: 'db01, 10.1.2.9' })).toBeInTheDocument()
+    expect(screen.getByText(/4 of 4 connections shown/)).toBeInTheDocument()
+
+    await person.click(screen.getByRole('checkbox', { name: 'PostgreSQL (5432/tcp) · 1' }))
+    expect(screen.getByText(/3 of 4 connections shown/)).toBeInTheDocument()
+
+    await person.click(screen.getByRole('button', { name: 'None' }))
+    expect(screen.queryByRole('button', { name: 'db01, 10.1.2.9' })).not.toBeInTheDocument()
+    await person.click(screen.getByRole('button', { name: 'All' }))
+    expect(screen.getByText(/4 of 4 connections shown/)).toBeInTheDocument()
+  })
+
+  it('shows what a selected host depends on, what uses it, and what its failure could reach', async () => {
+    const person = renderMap()
+
+    await person.click(await screen.findByRole('button', { name: 'db01, 10.1.2.9' }))
+
+    const details = screen.getByRole('region', { name: 'Details of db01' })
+    expect(within(details).getByText('Depends on (1)')).toBeInTheDocument()
+    expect(within(details).getByText('Used by (1)')).toBeInTheDocument()
+    expect(within(details).getByText(/2 hosts could be affected, directly or through others: app01, web01/)).toBeInTheDocument()
+  })
+
+  it('hides addresses that aren’t in NKeeper on request', async () => {
+    const person = renderMap()
+
+    expect(await screen.findByRole('button', { name: '10.1.1.53, not in NKeeper' })).toBeInTheDocument()
+    await person.click(screen.getByRole('checkbox', { name: 'Addresses not in NKeeper' }))
+    expect(screen.queryByRole('button', { name: '10.1.1.53, not in NKeeper' })).not.toBeInTheDocument()
+  })
+})

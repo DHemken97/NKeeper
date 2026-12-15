@@ -1,0 +1,258 @@
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+  font-size: 0.875rem;
+}
+
+.filter {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-text-muted);
+}
+
+.select {
+  padding: 4px var(--space-2);
+  color: var(--color-text);
+  background: var(--color-input);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+}
+
+.zoom {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+.zoomValue {
+  min-width: 3.5em;
+  color: var(--color-text-muted);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(16rem, 20rem);
+  flex: 1;
+  min-height: 24rem;
+}
+
+.canvas {
+  overflow: auto;
+  min-height: 0;
+  background: var(--color-bg);
+  cursor: grab;
+  touch-action: none;
+}
+
+.canvas:active {
+  cursor: grabbing;
+}
+
+.canvas svg {
+  display: block;
+}
+
+.group {
+  fill: var(--color-surface);
+  stroke: var(--color-border);
+}
+
+.groupLabel {
+  fill: var(--color-text-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.node {
+  cursor: pointer;
+}
+
+.node:focus-visible {
+  outline: none;
+}
+
+.node:focus-visible .nodeBox {
+  stroke: var(--color-focus);
+  stroke-width: 2;
+}
+
+.nodeBox {
+  fill: var(--color-surface-raised);
+  stroke: var(--color-border-strong);
+}
+
+.node:hover .nodeBox {
+  stroke: var(--color-border-hover);
+}
+
+.outside {
+  fill: var(--color-bg);
+  stroke-dasharray: 4 3;
+}
+
+.selectedBox,
+.node:hover .selectedBox {
+  stroke: var(--color-accent-text);
+  stroke-width: 2;
+}
+
+.nodeLabel {
+  fill: var(--color-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.nodeAddress {
+  fill: var(--color-text-muted);
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.edgeHit {
+  cursor: help;
+}
+
+.edgeLabel {
+  fill: var(--color-text);
+  font-size: 11px;
+  paint-order: stroke;
+  stroke: var(--color-bg);
+  stroke-width: 3px;
+  pointer-events: none;
+}
+
+.faded {
+  opacity: 0.15;
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 0;
+  padding: var(--space-3);
+  overflow: auto;
+  border-left: 1px solid var(--color-border);
+  background: var(--color-surface);
+  font-size: 0.875rem;
+}
+
+.sideTitle {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 650;
+}
+
+.services {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.serviceActions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.serviceList {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.service {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.swatch {
+  display: inline-block;
+  flex: none;
+  width: 12px;
+  height: 4px;
+  margin-right: 4px;
+  border-radius: 2px;
+  vertical-align: middle;
+}
+
+.details {
+  display: grid;
+  gap: var(--space-2);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.detailsHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.detailsHeading {
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.detailsList {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.impact {
+  color: var(--color-warning);
+}
+
+.muted {
+  color: var(--color-text-muted);
+}
+
+.empty {
+  max-width: 40rem;
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+.table {
+  padding: var(--space-2) var(--space-4);
+  border-top: 1px solid var(--color-border);
+  font-size: 0.875rem;
+}
+
+.table summary {
+  cursor: pointer;
+  color: var(--color-text-muted);
+}
+
+@media (max-width: 900px) {
+  .body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .canvas {
+    height: 60vh;
+  }
+
+  .side {
+    border-left: 0;
+    border-top: 1px solid var(--color-border);
+  }
+}
