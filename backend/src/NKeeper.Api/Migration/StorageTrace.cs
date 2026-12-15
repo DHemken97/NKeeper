@@ -123,6 +123,9 @@ internal static partial class StorageTrace
         && !disk.Layers.Any(l => l.Kind is LayerKinds.Drbd or LayerKinds.Multipath or LayerKinds.Iscsi);
 
     /// <summary>A path that came from the host's own tools, checked so it can go in single quotes.</summary>
+    /// <summary>Whether a path can go in single quotes in a script (see <see cref="Quoted"/>).</summary>
+    internal static bool IsSafePath(string path) => SafePath().IsMatch(path);
+
     internal static string Quoted(string path) =>
         SafePath().IsMatch(path) ? path : throw new SessionException(SessionErrorCodes.ConnectionFailed, $"NKeeper can't handle the disk path “{path}”.");
 
