@@ -78,6 +78,18 @@ public sealed class DiagnosticsRedactionTests
     [InlineData("1.0.1+9b20fce", "1.0.1")]
     [InlineData("1.2.0-rc.1", "1.2.0-rc.1")]
     public void The_version_is_shortened_for_people(string full, string display) => Assert.Equal(display, AppVersion.Shorten(full));
+
+    [Theory]
+    [InlineData(
+        "Microsoft.EntityFrameworkCore.DbUpdateException: An error occurred while saving the entity changes. ---> Npgsql.PostgresException: 23505: duplicate key value violates unique constraint \"[redacted]\"",
+        "Microsoft.EntityFrameworkCore.DbUpdateException > Npgsql.PostgresException 23505")]
+    [InlineData(
+        "Microsoft.EntityFrameworkCore.DbUpdateException: An error occurred while saving the entity changes. ---> Npgsql.PostgresException: 23503: insert or update on table \"ServiceChecks\" violates foreign key constraint",
+        "Microsoft.EntityFrameworkCore.DbUpdateException > Npgsql.PostgresException 23503")]
+    [InlineData("System.OperationCanceledException: ORA-01013: user requested cancel ---> Oracle.ManagedDataAccess.Client.OracleException: ORA-01013: user requested cancel", "System.OperationCanceledException > Oracle.ManagedDataAccess.Client.OracleException ORA-01013")]
+    [InlineData("System.Net.Sockets.SocketException: Name or service not known", "System.Net.Sockets.SocketException")]
+    [InlineData(null, null)]
+    public void Errors_are_told_apart_by_their_whole_exception_chain(string? exception, string? kind) => Assert.Equal(kind, DiagnosticsLog.ExceptionKind(exception));
 }
 
 /// <summary>The file itself: rotation, the size limit, low disk space. No server needed.</summary>
