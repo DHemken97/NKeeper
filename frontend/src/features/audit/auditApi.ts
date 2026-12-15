@@ -97,6 +97,8 @@ export const ACTION_LABELS: Record<string, string> = {
   'idrac.power': 'Power action',
   'proxmox.power': 'Proxmox power action',
   'kvm.power': 'KVM power action',
+  'kvm.autostart': 'KVM autostart changed',
+  'proxmox.autostart': 'Proxmox autostart changed',
   'proxmox.migrate': 'Proxmox migration',
   'storage.action': 'Storage action',
   'eventlog.read': 'Event log read',

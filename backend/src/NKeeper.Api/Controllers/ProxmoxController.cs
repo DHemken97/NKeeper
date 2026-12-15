@@ -39,6 +39,12 @@ public sealed record ProxmoxActionRequest : ProxmoxGuestRequest
     public string Action { get; init; } = string.Empty;
 }
 
+/// <summary>Whether a VM or container starts when its node boots.</summary>
+public sealed record ProxmoxAutostartRequest : ProxmoxGuestRequest
+{
+    public bool Enabled { get; init; }
+}
+
 public sealed record ProxmoxMigrateRequest : ProxmoxGuestRequest
 {
     /// <summary>The node to move the guest to.</summary>
@@ -65,7 +71,8 @@ public sealed record ProxmoxTaskRequest : ProxmoxRequest
 public sealed record ProxmoxConsoleResponse(string Status, string? SessionId, string? Password, string? Target, WebCertificateResponse? Certificate);
 
 /// <summary>A VM or container: <see cref="Type"/> is "qemu" or "lxc", <see cref="Status"/> Proxmox's ("running", "stopped"…).</summary>
-public sealed record ProxmoxGuestInfo(int VmId, string Type, string Node, string Name, string Status);
+/// <param name="Autostart">Whether it starts when its node boots (onboot); null when not read, or the account may not.</param>
+public sealed record ProxmoxGuestInfo(int VmId, string Type, string Node, string Name, string Status, bool? Autostart = null);
 
 /// <summary>
 /// The answer to the task requests, or "trustRequired" with the node's certificate: a guest (with
@@ -143,7 +150,27 @@ public sealed class ProxmoxController(ConsoleSessionStore consoles) : Controller
         {
             var guest = await FindGuestAsync(connection, request.Vm, cancellationToken);
             var nodes = await connection.Api.GetNodesAsync(cancellationToken);
-            return new ProxmoxTaskResponse("ready", display, null, Info(guest), nodes);
+            var autostart = await connection.Api.GetOnBootAsync(guest, cancellationToken);
+            return new ProxmoxTaskResponse("ready", display, null, Info(guest) with { Autostart = autostart }, nodes);
+        }, cancellationToken);
+
+    /// <summary>
+    /// Sets whether a VM or container starts when its node boots (its <c>onboot</c> option); answers
+    /// with the guest as it is then. One already set that way is left as it is.
+    /// </summary>
+    [HttpPost("api/proxmox/autostart")]
+    [ProducesResponseType<ProxmoxTaskResponse>(StatusCodes.Status200OK)]
+    public Task<ActionResult<ProxmoxTaskResponse>> Autostart(ProxmoxAutostartRequest request, CancellationToken cancellationToken) =>
+        WithApiAsync(request, async (connection, display) =>
+        {
+            var guest = await FindGuestAsync(connection, request.Vm, cancellationToken);
+            if (await connection.Api.GetOnBootAsync(guest, cancellationToken) != request.Enabled)
+            {
+                await connection.Api.SetOnBootAsync(guest, request.Enabled, cancellationToken);
+                await Audit.RecordAsync(new Auditing.AuditEntry("proxmox.autostart", connection.Target.HostId, $"{(request.Enabled ? "on" : "off")} · {GuestDisplay(guest)}"));
+            }
+
+            return new ProxmoxTaskResponse("ready", display, null, Info(guest) with { Autostart = await connection.Api.GetOnBootAsync(guest, cancellationToken) ?? request.Enabled });
         }, cancellationToken);
 
     /// <summary>

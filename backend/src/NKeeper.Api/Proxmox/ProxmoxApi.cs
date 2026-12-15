@@ -218,6 +218,42 @@ internal sealed partial class ProxmoxApi : IDisposable
             : throw new SessionException(SessionErrorCodes.ConnectionFailed, "Proxmox didn't open the console.");
     }
 
+    /// <summary>
+    /// Whether the guest starts when its node boots: its configuration's <c>onboot</c> (absent means
+    /// no). Null when the account may not read the configuration (VM.Audit).
+    /// </summary>
+    public async Task<bool?> GetOnBootAsync(ProxmoxGuest guest, CancellationToken cancellationToken)
+    {
+        JsonElement config;
+        try
+        {
+            config = await SendAsync(new HttpRequestMessage(HttpMethod.Get, $"{GuestPath(guest)}/config"), cancellationToken);
+        }
+        catch (SessionException)
+        {
+            return null;
+        }
+
+        if (config.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        // Proxmox sends it as a number, older versions sometimes as a string.
+        return Number(config, "onboot") is { } number ? number != 0 : String(config, "onboot") is { } text ? text != "0" : false;
+    }
+
+    /// <summary>Sets whether the guest starts when its node boots (<c>onboot</c>). Needs VM.Config.Options.</summary>
+    public async Task SetOnBootAsync(ProxmoxGuest guest, bool enabled, CancellationToken cancellationToken)
+    {
+        // PUT changes the configuration at once, for VMs and containers alike (no task).
+        using var request = new HttpRequestMessage(HttpMethod.Put, $"{GuestPath(guest)}/config")
+        {
+            Content = new FormUrlEncodedContent(new Dictionary<string, string> { ["onboot"] = enabled ? "1" : "0" }),
+        };
+        await SendAsync(request, cancellationToken);
+    }
+
     /// <summary>The cluster's nodes.</summary>
     public async Task<List<ProxmoxNode>> GetNodesAsync(CancellationToken cancellationToken)
     {
