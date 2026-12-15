@@ -37,6 +37,8 @@ internal static class InternalScan
         s macs; for i in /sys/class/net/*; do [ -r "$i/address" ] && printf '%s %s\n' "${i##*/}" "$(cat "$i/address")"; done 2>/dev/null
         s route; ip route show default 2>/dev/null
         s listening; ss -Hltn 2>/dev/null || netstat -ltn 2>/dev/null
+        # Open TCP connections, for the ones this host opened (the dependency map).
+        s established; ss -Htn state established 2>/dev/null || netstat -tn 2>/dev/null | grep ESTABLISHED
         s uidmin; sed -n 's/^UID_MIN[[:space:]]*//p' /etc/login.defs 2>/dev/null
         s users; getent passwd 2>/dev/null || cat /etc/passwd 2>/dev/null
         s libvirt; command -v virsh >/dev/null 2>&1 && echo yes
@@ -115,7 +117,26 @@ internal static class InternalScan
     private static readonly string[] NoLoginShells = ["nologin", "false", "sync", "shutdown", "halt"];
 
     /// <param name="reachedAt">The address NKeeper reached the host on (Windows' network adapters are matched to it).</param>
-    public static async Task<ScanFindings> RunAsync(SshClient client, string reachedAt, CancellationToken cancellationToken)
+    /// <param name="captureSeconds">How long to watch for new outgoing connections afterwards (Linux only); 0 not to.</param>
+    public static async Task<ScanFindings> RunAsync(SshClient client, string reachedAt, int captureSeconds, CancellationToken cancellationToken)
+    {
+        var findings = await RunScriptAsync(client, reachedAt, cancellationToken);
+        // Windows hosts were scanned by WindowsSshScan: their findings have no own addresses to tell connections by.
+        if (captureSeconds <= 0 || findings.OwnAddresses.Count == 0)
+        {
+            return findings;
+        }
+
+        var (seen, problem) = await ConnectionCapture.RunAsync(client, captureSeconds, cancellationToken);
+        var captured = ConnectionCapture.Attribute(seen, findings.OwnAddresses, findings.Guests);
+        return findings with
+        {
+            Connections = ConnectionCapture.Distinct([.. findings.Connections, .. captured]),
+            Notes = problem is null ? findings.Notes : [.. findings.Notes, problem],
+        };
+    }
+
+    private static async Task<ScanFindings> RunScriptAsync(SshClient client, string reachedAt, CancellationToken cancellationToken)
     {
         var shell = await WindowsSshScan.DetectAsync(client, cancellationToken);
         if (shell.IsWindows)
@@ -167,13 +188,18 @@ internal static class InternalScan
         var isKvmHost = hasLibvirt || isProxmoxNode;
 
         var ports = new SortedSet<int>();
+        var listeningPorts = new HashSet<int>();
         foreach (var line in Lines(sections, "listening"))
         {
             // ss -Hltn and netstat -ltn both have the local address:port as the fourth column.
             var columns = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (columns.Length >= 4 && SplitEndpoint(columns[3]) is var (address, port) && !IsLoopback(address))
+            if (columns.Length >= 4 && SplitEndpoint(columns[3]) is var (address, port))
             {
-                ports.Add(port);
+                listeningPorts.Add(port);
+                if (!IsLoopback(address))
+                {
+                    ports.Add(port);
+                }
             }
         }
 
@@ -237,6 +263,9 @@ internal static class InternalScan
         var guests = ParseGuests(sections, notes);
         var guestListIncomplete = Lines(sections, "libvirtvms").Contains("unreadable") || Lines(sections, "proxmox").Contains("unreadable");
         var neighbors = ParseNeighbors(sections, OwnAddresses(sections, serverIp, clientIp), notes);
+        // Only the host's interfaces: NKeeper's own address (the SSH client) is a real destination.
+        var ownAddresses = OwnAddresses(sections, serverIp, null);
+        var connections = ConnectionCapture.FromSockets(Lines(sections, "established"), listeningPorts, ownAddresses);
         var clusterNodes = ParseClusterNodes(sections, neighbors);
         var cpus = PositiveInt(First(sections, "cpus"));
         // A VM's "serial number" is made up by its hypervisor: only hardware's is worth recording.
@@ -246,6 +275,8 @@ internal static class InternalScan
         {
             GuestListIncomplete = guestListIncomplete,
             ClusterNodes = clusterNodes,
+            Connections = connections,
+            OwnAddresses = ownAddresses,
             ProxmoxCluster = Lines(sections, "proxmox").Select(l => l.Split('	', 2)).FirstOrDefault(f => f[0] == "cluster" && f.Length == 2)?[1].Trim() is { Length: > 0 } cluster
                 ? cluster[..Math.Min(cluster.Length, HostTag.ValueMaxLength)]
                 : null,

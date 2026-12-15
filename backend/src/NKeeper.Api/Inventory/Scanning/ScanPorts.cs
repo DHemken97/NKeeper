@@ -60,6 +60,27 @@ internal static class ScanPorts
         _ => null,
     };
 
+    /// <summary>Well-known UDP services, for connections a host makes.</summary>
+    private static readonly Dictionary<int, string> UdpNames = new()
+    {
+        [53] = "DNS", [67] = "DHCP", [69] = "TFTP", [88] = "Kerberos", [123] = "NTP", [137] = "NetBIOS name", [138] = "NetBIOS datagram",
+        [161] = "SNMP", [162] = "SNMP trap", [389] = "LDAP (CLDAP)", [443] = "QUIC (HTTPS)", [500] = "IKE (VPN)", [514] = "Syslog",
+        [520] = "RIP", [623] = "IPMI", [1812] = "RADIUS", [1813] = "RADIUS accounting", [2049] = "NFS", [5060] = "SIP (VoIP)",
+    };
+
+    /// <summary>A name for the service a host connected to, e.g. "PostgreSQL" for tcp/5432; null when it isn't a well-known one.</summary>
+    public static string? ServiceName(int port, string transport) =>
+        transport == "udp"
+            ? UdpNames.GetValueOrDefault(port)
+            : Names.GetValueOrDefault(port) ?? (port is >= 5900 and <= 5909 ? "VNC" : port switch
+            {
+                3268 => "Global catalog (LDAP)", 3269 => "Global catalog (LDAPS)", 5044 => "Logstash (Beats)", 5671 => "AMQP (TLS)",
+                6514 => "Syslog (TLS)", 8086 => "InfluxDB", 9092 => "Kafka", 9093 => "Alertmanager", 2379 => "etcd", 3128 => "HTTP proxy",
+                4505 or 4506 => "Salt", 5666 => "Nagios NRPE", 10051 => "Zabbix server", 9300 => "Elasticsearch (cluster)",
+                1434 => "SQL Server Browser", 4100 => "SAP ASE", 50000 => "SAP / DB2",
+                _ => null,
+            });
+
     public static ScannedPort Describe(int port) =>
         new(port, Names.GetValueOrDefault(port) ?? (port is >= 5900 and <= 5909 ? $"VNC (display :{port - 5900})" : null), ProtocolFor(port));
 }

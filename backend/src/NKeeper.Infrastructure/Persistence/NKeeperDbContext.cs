@@ -35,6 +35,8 @@ public sealed class NKeeperDbContext(DbContextOptions<NKeeperDbContext> options)
 
     public DbSet<ServiceCheck> ServiceChecks => Set<ServiceCheck>();
 
+    public DbSet<HostConnection> HostConnections => Set<HostConnection>();
+
     public DbSet<Email.EmailSettings> EmailSettings => Set<Email.EmailSettings>();
 
     public DbSet<Inventory.InventoryLimits> InventoryLimits => Set<Inventory.InventoryLimits>();

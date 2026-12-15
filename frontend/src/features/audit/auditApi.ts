@@ -85,6 +85,7 @@ export const ACTION_LABELS: Record<string, string> = {
   'host.create_from_scan': 'Hosts added from a scan',
   'host.forget_keys': 'Trusted keys forgotten',
   'host.scan': 'Host scanned',
+  'host.connections_forget': 'Recorded connections forgotten',
   'network.scan': 'Network scanned',
   'host.wake': 'Wake-on-LAN sent',
   'user.create': 'User added',

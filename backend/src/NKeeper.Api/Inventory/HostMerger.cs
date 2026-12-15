@@ -102,6 +102,18 @@ public sealed class HostMerger(NKeeperDbContext db, HostAccess access, HostManag
             db.HostAccessGrants.RemoveRange(byUser.Where(g => g != keep));
         }
 
+        // Recorded connections move to the kept host: one row per destination, from the first sighting to the last.
+        var connections = await db.HostConnections.Where(c => ids.Contains(c.HostId)).ToListAsync(cancellationToken);
+        foreach (var same in connections.GroupBy(c => (c.TargetAddress, c.Port, c.Transport)))
+        {
+            var keep = same.FirstOrDefault(c => c.HostId == target.Id) ?? same.First();
+            keep.HostId = target.Id;
+            keep.FirstSeenUtc = same.Min(c => c.FirstSeenUtc);
+            keep.LastSeenUtc = same.Max(c => c.LastSeenUtc);
+            keep.TimesSeen = same.Sum(c => c.TimesSeen);
+            db.HostConnections.RemoveRange(same.Where(c => c != keep));
+        }
+
         db.Hosts.RemoveRange(removed);
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);

@@ -5,11 +5,13 @@ using NKeeper.Api.Access;
 using NKeeper.Api.Auditing;
 using NKeeper.Api.Contracts.Inventory;
 using NKeeper.Api.Desktop;
+using NKeeper.Api.Inventory;
 using NKeeper.Api.Inventory.Scanning;
 using NKeeper.Api.RemoteSessions;
 using NKeeper.Api.Security;
 using NKeeper.Api.Ssh;
 using NKeeper.Infrastructure.Inventory;
+using NKeeper.Infrastructure.Persistence;
 
 namespace NKeeper.Api.Controllers;
 
@@ -88,12 +90,14 @@ public sealed class HostScanController(HostAccess access) : ControllerBase
                 .ResolveAsync(request with { HostId = id }, user, ServiceProtocol.Ssh, DefaultSshPort, cancellationToken);
             using var client = await SshCommandConnection.ConnectAsync(
                 target, request.TrustFingerprint, User.GetUserId(), services.GetRequiredService<TrustedKeyStore>(), cancellationToken);
-            var findings = await InternalScan.RunAsync(client, target.Address, cancellationToken);
+            var findings = await InternalScan.RunAsync(
+                client, target.Address, request.ConnectionCaptureSeconds ?? ConnectionCapture.DefaultSeconds, cancellationToken);
             // A hypervisor with no VMs left can still have hosts linked to it that are gone.
             var listsGuests = findings.IsKvmHost && !findings.GuestListIncomplete;
+            List<GuestMatcher.Candidate>? candidates = null;
             if (findings.Guests.Count > 0 || findings.Neighbors.Count > 0 || findings.ClusterNodes.Count > 0 || listsGuests)
             {
-                var candidates = await CandidatesAsync(cancellationToken);
+                candidates = await CandidatesAsync(cancellationToken);
                 var scannedName = candidates.FirstOrDefault(c => c.Id == id)?.Name ?? "the scanned host";
                 var guests = findings.Guests.Count > 0 ? GuestMatcher.Match(id, findings.Guests, candidates) : findings.Guests;
                 findings = findings with
@@ -105,6 +109,11 @@ public sealed class HostScanController(HostAccess access) : ControllerBase
                         ? ClusterNodeMatcher.Match(id, scannedName, findings.ClusterNodes, candidates, await TaggedAsync(ClusterTag, findings.ProxmoxCluster, cancellationToken))
                         : findings.ClusterNodes,
                 };
+            }
+
+            if (findings.Connections.Count > 0)
+            {
+                findings = findings with { Connections = await RecordConnectionsAsync(id, findings, candidates, cancellationToken) };
             }
 
             return new ScanResponse("ready", findings, null);
@@ -148,6 +157,39 @@ public sealed class HostScanController(HostAccess access) : ControllerBase
         {
             return this.SessionFailure(ex);
         }
+    }
+
+    /// <summary>
+    /// Records the scan's outgoing connections on the hosts that made them: the scanned host's own, and
+    /// each guest's on the host it matched, when the user may manage that host. A guest NKeeper doesn't
+    /// have (or one the user may only see) is left unrecorded.
+    /// </summary>
+    /// <returns>The connections, each with the host it was recorded on.</returns>
+    private async Task<List<ScannedConnection>> RecordConnectionsAsync(
+        Guid id, ScanFindings findings, List<GuestMatcher.Candidate>? candidates, CancellationToken cancellationToken)
+    {
+        candidates ??= findings.Connections.Any(c => c.VirtualMachineId is not null) ? await CandidatesAsync(cancellationToken) : [];
+        var byId = candidates.ToDictionary(c => c.Id);
+        var guests = findings.Guests.Where(g => g.GuestHostId is not null).DistinctBy(g => g.VirtualMachineId).ToDictionary(g => g.VirtualMachineId, g => g.GuestHostId!.Value);
+        var scannedName = byId.GetValueOrDefault(id)?.Name
+            ?? await access.Visible(RequestUser.From(User)).Where(h => h.Id == id).Select(h => h.Name).FirstAsync(cancellationToken);
+
+        var resolved = findings.Connections.Select(c =>
+        {
+            if (c.VirtualMachineId is null)
+            {
+                return c with { HostId = id, HostName = scannedName };
+            }
+
+            return guests.TryGetValue(c.VirtualMachineId, out var hostId) && byId.TryGetValue(hostId, out var host) && host.CanManage
+                ? c with { HostId = host.Id, HostName = host.Name }
+                : c;
+        }).ToList();
+
+        var db = HttpContext.RequestServices.GetRequiredService<NKeeperDbContext>();
+        var now = HttpContext.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
+        await ConnectionStore.RecordAsync(db, [.. resolved.Where(c => c.HostId is not null).Select(c => (c.HostId!.Value, c))], now, cancellationToken);
+        return resolved;
     }
 
     /// <summary>The hosts the user can see, for matching a hypervisor's guests (and its other nodes).</summary>
