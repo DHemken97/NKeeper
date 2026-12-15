@@ -33,12 +33,26 @@ public sealed class HealthController(HostAccess access, NKeeperDbContext db) : C
 {
     [HttpGet("api/health")]
     [ProducesResponseType<List<ServiceCheckResponse>>(StatusCodes.Status200OK)]
-    public async Task<List<ServiceCheckResponse>> List(CancellationToken cancellationToken)
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<List<ServiceCheckResponse>>> List(CancellationToken cancellationToken)
     {
         var visible = access.Visible(RequestUser.From(User)).Select(h => h.Id);
-        var checks = await db.ServiceChecks.AsNoTracking().Where(c => visible.Contains(c.HostId)).ToListAsync(cancellationToken);
-        return [.. checks.Select(ToResponse)];
+        try
+        {
+            var checks = await db.ServiceChecks.AsNoTracking().Where(c => visible.Contains(c.HostId)).ToListAsync(cancellationToken);
+            return checks.Select(ToResponse).ToList();
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested && IsDatabaseUnavailable(ex))
+        {
+            // Polled every few seconds by every open page: a database that's briefly slow is a 503 the page retries, not a server error.
+            return Problem("The database didn't answer in time. The page tries again shortly.", statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
     }
+
+    /// <summary>A timeout or lost connection to the database (EF Core wraps them once its retries run out).</summary>
+    private static bool IsDatabaseUnavailable(Exception ex) =>
+        ex is Npgsql.NpgsqlException or TimeoutException
+        || ex.InnerException is Npgsql.NpgsqlException or TimeoutException;
 
     /// <summary>Checks one host's services now, rather than waiting for the next round.</summary>
     [HttpPost("api/health/hosts/{id:guid}/check")]
