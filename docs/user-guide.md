@@ -39,10 +39,12 @@ After sign-in, NKeeper is a single page in the spirit of mRemoteNG:
 
 On a phone, the two panes show one at a time.
 
-- **Search** matches every word against names, addresses, MAC, description, tags, services and account names:
-  - `env:prod` matches a tag by name and value;
+- **Search** matches every word against names, addresses, MAC, description, tags, services and account names. Every term must match, and case doesn't matter:
+  - `-kvma` finds hosts with that text in any field;
+  - `field:text` looks in one field only: `name:`, `hostname:`, `ip:`, `mac:`, `description:` (or `desc:`), `serial:`, `tag:` (a tag's name or value, or both as `tag:site:dc-a`), `service:` (type, label or port), `port:` (exact: `port:22` isn't 2222) and `user:` (or `login:`, saved login names). A field can be given more than once, e.g. `hostname:-kvma tag:ofs tag:kvm ip:10.0.1.`. `mac:` ignores separators, so `mac:aabbcc` finds `AA:BB:CC:…`;
+  - any other name is a tag: `env:prod` matches a tag named env whose value contains prod;
   - `site:"Datacenter A"` quotes a value with spaces;
-  - `env:` means "has an env tag".
+  - an empty value means "has one": `env:` (an env tag), `hostname:` (a hostname).
   - Clicking a tag on a host filters by it.
 - **Group by** up to three levels of tag names, the service type, or **Runs on** (the hypervisor a VM runs on), e.g. *site → role* or *Runs on → role*. A host appears under every value it has. Hosts without the tag collect in a "No site" group. Under **Runs on**, a hypervisor heads its own group, followed by its VMs, since it runs on its own hardware (a nested hypervisor also appears under the host it runs on). Other hosts that run on no known host collect in "Not on a known host". Your last grouping choice is saved to your account and used by default on your next visit; a grouping in the page URL takes precedence.
 - **Collapse all / Expand all** (the arrows next to **Refresh**, when the tree is grouped) closes or opens every group at once. After collapsing all, opening a group shows its subgroups still closed.

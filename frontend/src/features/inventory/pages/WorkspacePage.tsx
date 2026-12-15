@@ -898,7 +898,7 @@ export function WorkspacePage({ visible }: { visible: boolean }) {
               }
             }}
             aria-keyshortcuts="Control+K /"
-            placeholder="Search, or env:prod site:&quot;DC A&quot;"
+            placeholder="Search, or hostname:web ip:10.0. env:prod"
             aria-label="Search hosts"
             spellCheck={false}
           />
@@ -1133,7 +1133,8 @@ export function WorkspacePage({ visible }: { visible: boolean }) {
                 <>
                   <p className={styles.stateTitle}>Select a host</p>
                   <p>
-                    Search by name, address or tag (<code>env:prod</code>), and group the tree by any tag, such as site then role.
+                    Search any field, or one: <code>hostname:-kvma tag:ofs ip:10.0.1.</code>. Tags too (<code>env:prod</code>). Group the tree by any
+                    tag, such as site then role.
                   </p>
                 </>
               )}
