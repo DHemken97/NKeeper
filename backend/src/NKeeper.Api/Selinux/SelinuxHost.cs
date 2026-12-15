@@ -41,6 +41,15 @@ internal static partial class SelinuxHost
     private const string AuditTypes = "AVC,USER_AVC,SELINUX_ERR";
 
     private static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(50);
+
+    /// <summary>
+    /// How long ausearch may read the audit log, inside <see cref="ReadTimeout"/>: on a big log it can
+    /// take longer than that, and the mode and modules mustn't be lost with it.
+    /// </summary>
+    internal const int AuditSearchSeconds = 30;
+
+    /// <summary>What <c>timeout</c> exits with when it stopped the command.</summary>
+    private const string TimedOut = "ausearch-exit 124";
     private static readonly TimeSpan ChangeTimeout = TimeSpan.FromSeconds(280);
 
     /// <summary>
@@ -66,7 +75,9 @@ internal static partial class SelinuxHost
             + "command -v getenforce >/dev/null 2>&1 || { echo '@@none'; exit 0; }; "
             + "echo '@@mode'; getenforce 2>/dev/null; "
             + "echo '@@modules'; $p semodule -lfull 2>&1; "
-            + $"echo '@@audit'; $p env LC_ALL=C ausearch -m {AuditTypes} --raw{times} 2>&1 | awk '!/^type=/ || /^type=(AVC|USER_AVC|SELINUX_ERR) /' | tail -n {MaxDenialLines + 1}; exit 0";
+            + "t=''; command -v timeout >/dev/null 2>&1 && t='timeout " + AuditSearchSeconds.ToString(CultureInfo.InvariantCulture) + "'; "
+            + $"echo '@@audit'; {{ $p $t env LC_ALL=C ausearch -m {AuditTypes} --raw{times} 2>&1; echo \"@@ausearch-exit $?\"; }} "
+            + $"| awk '!/^type=/ || /^type=(AVC|USER_AVC|SELINUX_ERR) /' | tail -n {MaxDenialLines + 2}; exit 0";
     }
 
     public static async Task<SelinuxStatus> GetStatusAsync(SshClient client, DateTimeOffset? since, DateTimeOffset? until, CancellationToken cancellationToken)
@@ -106,12 +117,15 @@ internal static partial class SelinuxHost
 
         var audit = sections.GetValueOrDefault("audit") ?? [];
         var records = audit.Where(l => l.StartsWith("type=", StringComparison.Ordinal)).ToList();
+        var slow = sections.ContainsKey(TimedOut)
+            ? $"Reading the audit log took longer than {AuditSearchSeconds} seconds, so {(records.Count > 0 ? "only some" : "none")} of its denials are shown. Choose a shorter time."
+            : null;
         return new SelinuxStatus(
             sections.GetValueOrDefault("mode")?.FirstOrDefault()?.Trim(),
             [.. modules.Select(ParseModule).OfType<SelinuxModule>().OrderBy(m => m.Name, StringComparer.Ordinal).ThenByDescending(m => m.Priority)],
             [.. records.TakeLast(MaxDenialLines).Select(ParseDenial).OfType<SelinuxDenial>().OrderByDescending(d => d.Time).ThenByDescending(d => d.EventId)],
             records.Count > MaxDenialLines,
-            records.Count > 0 ? null : AuditProblem(audit));
+            slow ?? (records.Count > 0 ? null : AuditProblem(audit)));
     }
 
     /// <summary>What ausearch said when it found no records, unless that's just that there are none.</summary>
