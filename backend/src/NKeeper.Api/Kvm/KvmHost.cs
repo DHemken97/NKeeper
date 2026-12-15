@@ -13,7 +13,8 @@ namespace NKeeper.Api.Kvm;
 /// <param name="State">libvirt's state ("running", "shut off"…) or Proxmox's ("running", "stopped"…).</param>
 /// <param name="Display">The console protocol (one of <see cref="ConsoleProtocols"/>), or null for none.</param>
 /// <param name="Node">The Proxmox node the VM is on; null for libvirt (the host itself).</param>
-public sealed record VirtualMachine(string Id, string Name, string State, string? Display, string? Node = null);
+/// <param name="Autostart">libvirt: whether it starts when the host does; null when not known (Proxmox listings over SSH).</param>
+public sealed record VirtualMachine(string Id, string Name, string State, string? Display, string? Node = null, bool? Autostart = null);
 
 /// <summary>A hypervisor's VMs, and whether it is a Proxmox node (and which one).</summary>
 internal sealed record HypervisorListing(IReadOnlyList<VirtualMachine> Vms, string? ProxmoxNode);
@@ -77,25 +78,34 @@ internal static partial class KvmHost
     public static async Task<HypervisorListing> ListAsync(SshClient client, CancellationToken cancellationToken)
     {
         // One round trip: Proxmox's listing on a Proxmox node; otherwise for each VM, its UUID,
-        // name, state and display URI, tab-separated.
+        // name, state and display URI, tab-separated; then the VMs set to autostart, each as
+        // "@autostart <uuid>", after "@autostart-listed" when virsh could list them.
         const string script =
             "if " + ProxmoxHost.Detect + "; then " + ProxmoxHost.ListScript + "; fi; "
             + "c='" + Virsh + "'; uuids=$($c list --all --uuid) || exit 3; for u in $uuids; do "
-            + "printf '%s\\t%s\\t%s\\t%s\\n' \"$u\" \"$($c domname \"$u\")\" \"$($c domstate \"$u\")\" \"$($c domdisplay \"$u\" 2>/dev/null | head -n 1)\"; done";
+            + "printf '%s\\t%s\\t%s\\t%s\\n' \"$u\" \"$($c domname \"$u\")\" \"$($c domstate \"$u\")\" \"$($c domdisplay \"$u\" 2>/dev/null | head -n 1)\"; done; "
+            + "if a=$($c list --all --autostart --uuid 2>/dev/null); then echo '@autostart-listed'; for u in $a; do echo \"@autostart $u\"; done; fi";
         var output = await RunAsync(client, script, cancellationToken);
         if (ProxmoxHost.ParseListing(output) is { } proxmox)
         {
             return proxmox;
         }
 
+        var lines = output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var autostartListed = lines.Contains("@autostart-listed");
+        var autostart = lines.Where(l => l.StartsWith("@autostart ", StringComparison.Ordinal))
+            .Select(l => Guid.TryParse(l["@autostart ".Length..], out var id) ? id : Guid.Empty)
+            .ToHashSet();
         var vms = new List<VirtualMachine>();
-        foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        foreach (var line in lines)
         {
             var fields = line.Split('\t');
             if (fields.Length >= 3 && Guid.TryParse(fields[0], out var uuid))
             {
                 var display = fields.ElementAtOrDefault(3) is { Length: > 0 } uri ? uri.Split(':', 2)[0].ToLowerInvariant() : null;
-                vms.Add(new VirtualMachine(uuid.ToString("D"), fields[1], fields[2], display is ConsoleProtocols.Spice or ConsoleProtocols.Vnc ? display : null));
+                vms.Add(new VirtualMachine(
+                    uuid.ToString("D"), fields[1], fields[2], display is ConsoleProtocols.Spice or ConsoleProtocols.Vnc ? display : null,
+                    Autostart: autostartListed ? autostart.Contains(uuid) : null));
             }
         }
 
@@ -128,6 +138,11 @@ internal static partial class KvmHost
     public static Task PowerAsync(SshClient client, Guid vm, string action, CancellationToken cancellationToken) =>
         // The UUID is formatted by us and the command is one of ours, so both are safe in the command line.
         RunAsync(client, $"{Virsh} {KvmActions.Command(action)} {vm:D}", cancellationToken, timeout: TimeSpan.FromMinutes(10));
+
+    /// <summary>Sets whether the VM starts when the host (libvirtd) does: <c>virsh autostart [--disable]</c>.</summary>
+    public static Task SetAutostartAsync(SshClient client, Guid vm, bool enabled, CancellationToken cancellationToken) =>
+        // The UUID is formatted by us, so it's safe in the command line.
+        RunAsync(client, $"{Virsh} autostart {(enabled ? "" : "--disable ")}{vm:D}", cancellationToken);
 
     /// <summary>
     /// Parses libvirt's display URI, e.g. <c>spice://127.0.0.1:5900</c>,

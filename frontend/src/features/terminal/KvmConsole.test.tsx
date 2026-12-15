@@ -185,6 +185,20 @@ describe('KVM hosts', () => {
     expect(within(rows[2]).getByRole('button', { name: 'Open console' })).toBeInTheDocument()
   })
 
+  it('shows which VMs start with their host', async () => {
+    const withAutostart = vms.map((vm, index) => ({ ...vm, autostart: index === 0 }))
+    const { user } = renderWorkspace({ 'POST /api/kvm/vms': () => jsonResponse(200, { status: 'ready', vms: withAutostart, hostKey: null }) })
+
+    await openHost(user)
+
+    const table = await screen.findByRole('table')
+    expect(within(table).getByRole('columnheader', { name: 'Autostart' })).toBeInTheDocument()
+    const rows = within(table).getAllByRole('row').slice(1)
+    const byName = Object.fromEntries(rows.map((row) => within(row).getAllByRole('cell').map((c) => c.textContent)).map((cells) => [cells[0], cells[2]]))
+    expect(byName[withAutostart[0].name]).toBe('Yes')
+    expect(Object.values(byName).filter((v) => v === 'No')).toHaveLength(withAutostart.length - 1)
+  })
+
   it('shows which node each VM of a Proxmox cluster is on, and opens its VNC console by VM ID', async () => {
     let consoleBody: unknown
     const { user } = renderWorkspace({
@@ -329,6 +343,38 @@ describe('KVM hosts', () => {
       expect(await within(dialog).findByText('“app01” was shut down.', {}, { timeout: 5000 })).toBeInTheDocument()
       expect(bodies).toEqual([{ hostId: 'h-kvm', serviceIndex: 0, credentialId: 'c1', vm: 105, action: 'shutdown' }])
     })
+
+    it('shows whether it autostarts, and turns autostart on', async () => {
+      const bodies: Record<string, unknown>[] = []
+      const { user } = renderWorkspace({
+        'GET /api/hosts': () => jsonResponse(200, [node, app01]),
+        'POST /api/proxmox/guest': () => ready({ guest: { ...guest, autostart: false }, nodes }),
+        'POST /api/proxmox/autostart': (_url, init) => {
+          bodies.push(JSON.parse(String(init.body)))
+          return ready({ guest: { ...guest, autostart: true } })
+        },
+      })
+
+      const dialog = await openTask(user, /^Autostart/)
+      expect(await within(dialog).findByText(/doesn’t start when pve2 starts/)).toBeInTheDocument()
+      expect(within(dialog).queryByRole('button', { name: 'Turn autostart off' })).not.toBeInTheDocument()
+      await user.click(within(dialog).getByRole('button', { name: 'Turn autostart on' }))
+
+      expect(await within(dialog).findByText('“app01” now starts when pve2 starts.')).toBeInTheDocument()
+      expect(bodies).toEqual([{ hostId: 'h-kvm', serviceIndex: 0, credentialId: 'c1', vm: 105, enabled: true }])
+    })
+
+    it('says so when the login can’t read whether it autostarts, and offers both', async () => {
+      const { user } = renderWorkspace({
+        'GET /api/hosts': () => jsonResponse(200, [node, app01]),
+        'POST /api/proxmox/guest': () => ready({ guest: { ...guest, autostart: null }, nodes }),
+      })
+
+      const dialog = await openTask(user, /^Autostart/)
+      expect(await within(dialog).findByText(/not known/)).toBeInTheDocument()
+      expect(within(dialog).getByRole('button', { name: 'Turn autostart on' })).toBeInTheDocument()
+      expect(within(dialog).getByRole('button', { name: 'Turn autostart off' })).toBeInTheDocument()
+    })
   })
 
   describe('libvirt VMs, from their own menu', () => {
@@ -418,6 +464,43 @@ describe('KVM hosts', () => {
         { hostId: 'h-kvm', serviceIndex: 0, credentialId: 'c1', trustFingerprint: 'abc123', vm: '9f0c6b5e-1111-4a2b-9c3d-000000000001', action: 'shutdown' },
       ])
     })
+  })
+
+  it('turns a libvirt VM’s autostart off from Tasks ▸ KVM', async () => {
+    const web01: Host = {
+      ...hypervisor,
+      id: 'h-web',
+      name: 'web01',
+      isVirtualMachine: true,
+      hypervisorId: 'h-kvm',
+      virtualMachineId: 'libvirt:9f0c6b5e-1111-4a2b-9c3d-000000000001',
+      services: [],
+      credentials: [],
+      canManage: false,
+    }
+    const machine = { id: '9f0c6b5e-1111-4a2b-9c3d-000000000001', name: 'web01', state: 'running', display: 'vnc', node: null, autostart: true }
+    const bodies: unknown[] = []
+    const { user } = renderWorkspace({
+      'GET /api/hosts': () => jsonResponse(200, [hypervisor, web01]),
+      'POST /api/kvm/vm': () => jsonResponse(200, { status: 'ready', vm: machine, hostKey: null }),
+      'POST /api/kvm/autostart': (_url, init) => {
+        bodies.push(JSON.parse(String(init.body)))
+        return jsonResponse(200, { status: 'ready', vm: { ...machine, autostart: false }, hostKey: null })
+      },
+    })
+
+    fireEvent.contextMenu(await screen.findByRole('button', { name: /web01/ }))
+    await user.hover(screen.getByRole('menuitem', { name: 'Tasks' }))
+    await user.hover(screen.getByRole('menuitem', { name: /^KVM.*kvm01/ }))
+    await user.hover(screen.getByRole('menuitem', { name: /^Autostart/ }))
+    await user.click(screen.getByRole('menuitem', { name: /^virt/ }))
+
+    const dialog = await screen.findByRole('dialog')
+    expect(await within(dialog).findByText(/starts when kvm01 starts/)).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Turn autostart off' }))
+
+    expect(await within(dialog).findByText('“web01” no longer starts when kvm01 starts.')).toBeInTheDocument()
+    expect(bodies).toEqual([{ hostId: 'h-kvm', serviceIndex: 0, credentialId: 'c1', vm: '9f0c6b5e-1111-4a2b-9c3d-000000000001', enabled: false }])
   })
 
   describe('Type clipboard', () => {
