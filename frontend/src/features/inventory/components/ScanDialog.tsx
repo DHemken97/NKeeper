@@ -10,7 +10,7 @@ import { toFormErrors } from '../../../lib/formErrors'
 import { hostsApi } from '../api/inventoryApi'
 import { toHostDraft, toHostInput } from '../drafts'
 import { CLUSTER_TAG, scanProposals, type ScanProposal } from '../scanProposals'
-import { formatMemory, PROTOCOL_INFO, primaryAddress, type Host, type HostInput, type InternalScanLogin, type HostService, type ProposedHost, type ScanFindings, type ScannedGuest } from '../types'
+import { DEFAULT_CAPTURE_SECONDS, formatMemory, PROTOCOL_INFO, primaryAddress, type Host, type HostInput, type InternalScanLogin, type HostService, type ProposedHost, type ScanFindings, type ScannedGuest } from '../types'
 import styles from './ScanDialog.module.css'
 
 interface ScanDialogProps {
@@ -142,7 +142,7 @@ export function ScanDialog({ host, kind, login, onClose, onApplied, canAddHosts 
               ? 'Probing ports…'
               : overRdp
                 ? 'Signing in over Remote Desktop and running the collection script. This takes a minute or two…'
-                : 'Logging in and reading the host’s settings…'}
+                : `Logging in and reading the host’s settings, then (on Linux) watching its new connections for ${login?.connectionCaptureSeconds ?? DEFAULT_CAPTURE_SECONDS} seconds…`}
           </span>
         </div>
       ) : null}
@@ -598,6 +598,8 @@ function ScanResults({ title, host, findings, sshPort, canAddHosts, onClose, onA
           </section>
         ) : null}
 
+        <ConnectionsSummary findings={findings} />
+
         {findings.notes.length > 0 ? (
           <section className={styles.group} aria-label="Scan notes">
             <h3 className={styles.heading}>Notes</h3>
@@ -610,6 +612,32 @@ function ScanResults({ title, host, findings, sshPort, canAddHosts, onClose, onA
         ) : null}
       </div>
     </Dialog>
+  )
+}
+
+/** What the scan recorded for the dependency map: the outgoing connections it found, and on which hosts. */
+function ConnectionsSummary({ findings }: { findings: ScanFindings }) {
+  const connections = findings.connections ?? []
+  if (connections.length === 0) {
+    return null
+  }
+  const own = connections.filter((c) => c.virtualMachineId === null && c.hostId).length
+  const fromGuests = connections.filter((c) => c.virtualMachineId !== null && c.hostId)
+  const guestHosts = new Set(fromGuests.map((c) => c.hostId)).size
+  const unrecorded = connections.filter((c) => !c.hostId)
+  const unrecordedGuests = new Set(unrecorded.map((c) => c.virtualMachineId)).size
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+  return (
+    <section className={styles.group} aria-label="Outgoing connections">
+      <h3 className={styles.heading}>Outgoing connections</h3>
+      <p className={styles.muted}>
+        Recorded for the dependency map (Reports ▸ Dependency map): {plural(own, 'connection', 'connections')} from this host
+        {fromGuests.length > 0 ? `, and ${plural(fromGuests.length, 'connection', 'connections')} from ${plural(guestHosts, 'of its VMs', 'of its VMs')}` : ''}.
+        {unrecorded.length > 0
+          ? ` ${plural(unrecorded.length, 'connection', 'connections')} from ${plural(unrecordedGuests, 'guest', 'guests')} NKeeper doesn’t have (or you can’t change) weren’t recorded.`
+          : ''}
+      </p>
+    </section>
   )
 }
 

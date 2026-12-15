@@ -10,6 +10,7 @@ import styles from './Reports.module.css'
 const REPORTS = [
   { path: 'inventory', label: 'Inventory', description: 'Host counts by tag, OS, service, username and more' },
   { path: 'ip-addresses', label: 'IP address map', description: 'Hosts by address, one column per /24 subnet' },
+  { path: 'dependencies', label: 'Dependency map', description: 'What connects to what, from scans: hosts, services and ports' },
   { path: 'duplicates', label: 'Duplicate hosts', description: 'Hosts that look like the same machine: combine them' },
   { path: 'health', label: 'Health', description: 'What’s down, and certificates about to expire' },
   { path: 'vm-resources', label: 'VM hosts & resources', description: 'Each VM host’s CPU and memory, and what its VMs use' },

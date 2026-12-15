@@ -456,6 +456,37 @@ export interface ScanFindings {
   memoryMiB: number | null
   /** Internal scans of physical hardware: the serial number. */
   serialNumber: string | null
+  /** Internal scans of Linux hosts: outgoing connections found (the host's, and its guests'), as recorded. */
+  connections?: ScannedConnection[]
+}
+
+/** An outgoing connection a scan found, and the host it was recorded on. */
+export interface ScannedConnection {
+  /** The guest that made it; null for the scanned host. */
+  virtualMachineId: string | null
+  targetAddress: string
+  port: number
+  transport: 'tcp' | 'udp'
+  /** "socket": open during the scan; "capture": seen starting while the scan watched. */
+  method: 'socket' | 'capture'
+  service: string | null
+  /** The host it was recorded on; null when it wasn't (a guest NKeeper doesn't have). */
+  hostId: string | null
+  hostName: string | null
+}
+
+/** An outgoing connection a host was seen making, as scans recorded it (the dependency map). */
+export interface HostConnection {
+  /** The host that made it (the client). */
+  hostId: string
+  targetAddress: string
+  port: number
+  transport: 'tcp' | 'udp'
+  service: string | null
+  firstSeenUtc: string
+  lastSeenUtc: string
+  /** How many scans saw it. */
+  timesSeen: number
 }
 
 /** Where a VM runs, as a scan of its hypervisor found it. */
@@ -475,6 +506,9 @@ export interface ScanResponse {
 }
 
 /** How an internal scan logs in: a saved credential, or a one-off username and password. */
+/** How long an internal scan of a Linux host watches for new outgoing connections, unless told otherwise. */
+export const DEFAULT_CAPTURE_SECONDS = 20
+
 export interface InternalScanLogin {
   serviceIndex: number
   credentialId?: string
@@ -482,6 +516,8 @@ export interface InternalScanLogin {
   password?: string
   /** RPC (Windows) scans only. */
   domain?: string
+  /** Linux scans: seconds to watch for new outgoing connections (0: only those open during the scan). */
+  connectionCaptureSeconds?: number
 }
 
 /**
