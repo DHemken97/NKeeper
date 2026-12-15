@@ -203,6 +203,7 @@ public sealed class HostMerger(NKeeperDbContext db, HostAccess access, HostManag
             {
                 same.ProtectedPassword ??= credential.ProtectedPassword;
                 same.ProtectedPrivateKey ??= credential.ProtectedPrivateKey;
+                same.ProtectedSudoPassword ??= credential.ProtectedSudoPassword;
                 same.Notes ??= credential.Notes;
                 same.Label ??= credential.Label;
                 // Used with what either was used with; with all services when either was.
@@ -219,6 +220,7 @@ public sealed class HostMerger(NKeeperDbContext db, HostAccess access, HostManag
                 Domain = credential.Domain,
                 ProtectedPassword = credential.ProtectedPassword,
                 ProtectedPrivateKey = credential.ProtectedPrivateKey,
+                ProtectedSudoPassword = credential.ProtectedSudoPassword,
                 Notes = credential.Notes,
                 Position = target.Credentials.Count == 0 ? 0 : target.Credentials.Max(c => c.Position) + 1,
                 ServiceIds = Mapped(credential.ServiceIds),

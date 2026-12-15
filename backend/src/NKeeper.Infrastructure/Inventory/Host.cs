@@ -232,6 +232,12 @@ public sealed class HostCredential
     /// <summary>Encrypted SSH private key. Null when not set.</summary>
     public byte[]? ProtectedPrivateKey { get; set; }
 
+    /// <summary>
+    /// Encrypted password for sudo, when it isn't the login password (e.g. a login with an SSH key).
+    /// Null: sudo is given the login password, when the credential has one and no key.
+    /// </summary>
+    public byte[]? ProtectedSudoPassword { get; set; }
+
     public string? Notes { get; set; }
 
     /// <summary>Preserves the order the user entered credentials in.</summary>

@@ -30,7 +30,7 @@ public sealed record SelinuxStatus(string? Mode, IReadOnlyList<SelinuxModule> Mo
 /// <summary>
 /// A host's SELinux, over SSH, with its own tools: <c>semodule</c> for modules, <c>ausearch</c> for the
 /// audit log, and <c>audit2allow</c>, <c>checkmodule</c> and <c>semodule_package</c> for new policies.
-/// Reading needs root, and so does changing: root, or sudo without a password.
+/// Reading needs root, and so does changing: root, or sudo (see <see cref="HostCommand"/>).
 /// </summary>
 internal static partial class SelinuxHost
 {
@@ -83,8 +83,17 @@ internal static partial class SelinuxHost
     public static async Task<SelinuxStatus> GetStatusAsync(SshClient client, DateTimeOffset? since, DateTimeOffset? until, CancellationToken cancellationToken)
     {
         var (_, output, errors) = await SshScript.RunAsync(client, StatusScript(since, until), ReadTimeout, "Reading SELinux", cancellationToken);
-        return ParseStatus(output.Length > 0 ? output : errors);
+        try
+        {
+            return ParseStatus(output.Length > 0 ? output : errors);
+        }
+        catch (SessionException ex) when (ex.Message == RootMessage)
+        {
+            throw new SessionException(ex.Code, ex.Message + SudoAccess.Tried(client), ex);
+        }
     }
+
+    private const string RootMessage = $"Managing SELinux needs root: {SudoAccess.Ways}.";
 
     internal static SelinuxStatus ParseStatus(string output)
     {
@@ -112,7 +121,7 @@ internal static partial class SelinuxHost
         var problem = modules.FirstOrDefault(l => !ModuleLine().IsMatch(l));
         if (limited && modules.Count > 0 && problem is not null)
         {
-            throw new SessionException(SessionErrorCodes.ConnectionFailed, "Managing SELinux needs root. Sign in as root, or as a user who may use sudo without a password.");
+            throw new SessionException(SessionErrorCodes.ConnectionFailed, RootMessage);
         }
 
         var audit = sections.GetValueOrDefault("audit") ?? [];

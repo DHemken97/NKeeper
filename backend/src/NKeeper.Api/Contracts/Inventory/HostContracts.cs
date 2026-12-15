@@ -92,6 +92,12 @@ public sealed record HostCredentialRequest : IValidatableObject
 
     public bool ClearPrivateKey { get; init; }
 
+    /// <summary>The password sudo asks for, when it isn't the login password (e.g. for a login with an SSH key).</summary>
+    [StringLength(1024)]
+    public string? SudoPassword { get; init; }
+
+    public bool ClearSudoPassword { get; init; }
+
     [StringLength(2000)]
     public string? Notes { get; init; }
 
@@ -315,7 +321,8 @@ public sealed record HostCredentialResponse(
     string? Notes,
     bool HasPassword,
     bool HasPrivateKey,
-    IReadOnlyList<Guid>? ServiceIds = null);
+    IReadOnlyList<Guid>? ServiceIds = null,
+    bool HasSudoPassword = false);
 
 /// <summary>An SSH host key or RDP certificate trusted for one of the host's ports.</summary>
 public sealed record TrustedKeyResponse(ServiceProtocol Protocol, int Port, string Algorithm, string Fingerprint, DateTimeOffset TrustedAtUtc);
@@ -397,7 +404,7 @@ public record BulkCredentialMatch : IValidatableObject
     }
 }
 
-/// <summary>New secrets for the matching credentials: set (or clear) the password and/or private key.</summary>
+/// <summary>New secrets for the matching credentials: set (or clear) the password, private key and/or sudo password.</summary>
 public sealed record BulkCredentialUpdate : BulkCredentialMatch
 {
     [StringLength(1024)]
@@ -410,6 +417,11 @@ public sealed record BulkCredentialUpdate : BulkCredentialMatch
 
     public bool ClearPrivateKey { get; init; }
 
+    [StringLength(1024)]
+    public string? SudoPassword { get; init; }
+
+    public bool ClearSudoPassword { get; init; }
+
     public override IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         foreach (var result in base.Validate(validationContext))
@@ -417,9 +429,10 @@ public sealed record BulkCredentialUpdate : BulkCredentialMatch
             yield return result;
         }
 
-        if (string.IsNullOrEmpty(Password) && !ClearPassword && string.IsNullOrEmpty(PrivateKey) && !ClearPrivateKey)
+        if (string.IsNullOrEmpty(Password) && !ClearPassword && string.IsNullOrEmpty(PrivateKey) && !ClearPrivateKey
+            && string.IsNullOrEmpty(SudoPassword) && !ClearSudoPassword)
         {
-            yield return new ValidationResult("Enter a new password or private key, or clear one.", ["password"]);
+            yield return new ValidationResult("Enter a new password, private key or sudo password, or clear one.", ["password"]);
         }
     }
 }

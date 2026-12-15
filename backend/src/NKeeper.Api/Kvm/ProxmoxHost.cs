@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using NKeeper.Api.RemoteSessions;
+using NKeeper.Api.Ssh;
 using Renci.SshNet;
 
 namespace NKeeper.Api.Kvm;
@@ -11,7 +12,7 @@ namespace NKeeper.Api.Kvm;
 /// A Proxmox VE node, over SSH: the QEMU virtual machines of its cluster (from <c>pvesh</c>) and
 /// their VNC consoles through <c>qm vncproxy</c>, which relays a VM's display on stdin/stdout with
 /// a one-time VNC password. That is how Proxmox's own web console reaches VMs, including those on
-/// other nodes (over the cluster's SSH between nodes). Needs root, or sudo without a password.
+/// other nodes (over the cluster's SSH between nodes). Needs root, or sudo (see <see cref="HostCommand"/>).
 /// </summary>
 internal static partial class ProxmoxHost
 {
@@ -182,7 +183,7 @@ internal static partial class ProxmoxHost
     /// <summary>Why Proxmox refused, with what NKeeper needs.</summary>
     public static string RefusedMessage(string error, int? exitStatus) =>
         $"Proxmox refused the request: {(error.Length > 0 ? error.Split('\n')[0] : $"exit code {exitStatus}")}. "
-        + "NKeeper runs pvesh and qm on Proxmox nodes, which needs root: sign in as root, or as a user who may use sudo without a password.";
+        + $"NKeeper runs pvesh and qm on Proxmox nodes, which needs root: {SudoAccess.Ways}.";
 
     private sealed record Resource(string? Type, int Vmid, string? Name, string? Node, string? Status, int? Template);
 

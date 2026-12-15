@@ -57,7 +57,7 @@ public sealed record StorageResponse(string Status, StorageStatus? Storage, Host
 /// A Linux host's shared storage over SSH: its iSCSI sessions and targets, multipath maps and DRBD
 /// resources, and the everyday actions on them (iSCSI discovery, login, logout and rescan; multipath
 /// reload, flush and rename; DRBD up, down, primary, secondary, connect, disconnect and adjust). Actions
-/// are audited. NKeeper runs the host's own tools as root (or with sudo without a password).
+/// are audited. NKeeper runs the host's own tools as root (or with sudo: see HostCommand).
 /// </summary>
 [ApiController]
 [Authorize]

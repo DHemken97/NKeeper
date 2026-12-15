@@ -182,7 +182,7 @@ internal static partial class KvmHost
     /// <summary>Runs a script and returns its output, or explains why libvirt (or Proxmox) refused.</summary>
     internal static async Task<string> RunAsync(SshClient client, string script, CancellationToken cancellationToken, bool proxmox = false, TimeSpan? timeout = null)
     {
-        using var command = client.CreateCommand(script);
+        using var command = await HostCommand.CreateAsync(client, script, cancellationToken);
         command.CommandTimeout = timeout ?? CommandTimeout;
         try
         {
@@ -198,7 +198,7 @@ internal static partial class KvmHost
             var error = command.Error.Trim();
             if (proxmox || command.ExitStatus == ProxmoxHost.RefusedExitStatus)
             {
-                throw new SessionException(SessionErrorCodes.ConnectionFailed, ProxmoxHost.RefusedMessage(error, command.ExitStatus));
+                throw new SessionException(SessionErrorCodes.ConnectionFailed, ProxmoxHost.RefusedMessage(error, command.ExitStatus) + SudoAccess.Tried(client));
             }
 
             throw new SessionException(

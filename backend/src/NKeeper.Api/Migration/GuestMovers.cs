@@ -5,6 +5,7 @@ using NKeeper.Api.Controllers;
 using NKeeper.Api.Kvm;
 using NKeeper.Api.Proxmox;
 using NKeeper.Api.RemoteSessions;
+using NKeeper.Api.Ssh;
 using NKeeper.Api.Storage;
 using Renci.SshNet;
 using Renci.SshNet.Common;
@@ -197,7 +198,7 @@ internal abstract partial class GuestMover(SshClient? sourceShell, SshClient? ta
     /// <summary>Runs a test script; ok when it exits 0, otherwise its first line of complaint.</summary>
     protected static async Task<(bool Ok, string? Error)> TestAsync(SshClient client, string script, CancellationToken cancellationToken)
     {
-        using var command = client.CreateCommand(script);
+        using var command = await HostCommand.CreateAsync(client, script, cancellationToken);
         command.CommandTimeout = TimeSpan.FromSeconds(30);
         try
         {
@@ -829,15 +830,18 @@ internal sealed partial class LibvirtMover(Guid vm, string vmName, SshClient sou
     private async Task RelayAsync(string file, long size, CancellationToken cancellationToken)
     {
         const int PieceMiB = 64;
-        using var sink = TargetShell!.CreateCommand(
-            StorageHost.AsRoot + $"o=''; dd --help 2>&1 | grep -q sparse && o=conv=sparse; exec $p dd of='{file}' bs=1M $o 2>/dev/null");
+        using var sink = await HostCommand.CreateAsync(
+            TargetShell!,
+            StorageHost.AsRoot + $"o=''; dd --help 2>&1 | grep -q sparse && o=conv=sparse; exec $p dd of='{file}' bs=1M $o 2>/dev/null",
+            cancellationToken);
         sink.CommandTimeout = TimeSpan.FromHours(24);
-        var writing = sink.ExecuteAsync(cancellationToken);
-        await using (var input = sink.CreateInputStream())
+        var (writing, input) = await sink.StartAsync(cancellationToken);
+        await using (input)
         {
             for (long piece = 0; piece * PieceMiB * 1024L * 1024L < size; piece++)
             {
-                using var read = SourceShell!.CreateCommand(StorageHost.AsRoot + $"$p dd if='{file}' bs=1M skip={piece * PieceMiB} count={PieceMiB} 2>/dev/null");
+                using var read = await HostCommand.CreateAsync(
+                    SourceShell!, StorageHost.AsRoot + $"$p dd if='{file}' bs=1M skip={piece * PieceMiB} count={PieceMiB} 2>/dev/null", cancellationToken);
                 read.CommandTimeout = TimeSpan.FromMinutes(10);
                 await read.ExecuteAsync(cancellationToken);
                 if (read.ExitStatus is not 0)

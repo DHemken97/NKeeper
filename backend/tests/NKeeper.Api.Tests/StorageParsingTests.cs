@@ -147,7 +147,7 @@ public sealed class StorageParsingTests
     {
         var error = Assert.Throws<SessionException>(() => StorageHost.ParseStatus("@@noroot\n"));
 
-        Assert.Contains("sudo without a password", error.Message, StringComparison.Ordinal);
+        Assert.Contains("may use sudo: without a password, or with the password saved on the credential", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]

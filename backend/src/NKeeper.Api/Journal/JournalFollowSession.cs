@@ -55,7 +55,7 @@ internal sealed class JournalFollowSession(SessionTargetResolver resolver, Trust
             await audit.RecordAsync(new AuditEntry("journal.follow", start.HostId, $"as {target.Username}"));
 
             var query = new JournalQuery(null, null, start.MaxPriority, start.Unit, start.Identifier, start.Search, start.After);
-            using var command = client.CreateCommand(JournalHost.FollowScript(query));
+            using var command = await HostCommand.CreateAsync(client, JournalHost.FollowScript(query), cancellationToken);
             await PumpAsync(socket, client, command, cancellationToken);
         }
         catch (HostKeyTrustRequiredException)
@@ -77,7 +77,7 @@ internal sealed class JournalFollowSession(SessionTargetResolver resolver, Trust
         }
     }
 
-    private static async Task PumpAsync(SessionSocket socket, SshClient client, SshCommand command, CancellationToken cancellationToken)
+    private static async Task PumpAsync(SessionSocket socket, SshClient client, HostCommand command, CancellationToken cancellationToken)
     {
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var execution = command.ExecuteAsync(stop.Token);
@@ -107,7 +107,7 @@ internal sealed class JournalFollowSession(SessionTargetResolver resolver, Trust
         await browser.ContinueWith(_ => { }, TaskScheduler.Default);
     }
 
-    private static async Task SendEntriesAsync(SessionSocket socket, SshCommand command, CancellationToken cancellationToken)
+    private static async Task SendEntriesAsync(SessionSocket socket, HostCommand command, CancellationToken cancellationToken)
     {
         using var reader = new StreamReader(command.OutputStream);
         while (await reader.ReadLineAsync(cancellationToken) is { } line)

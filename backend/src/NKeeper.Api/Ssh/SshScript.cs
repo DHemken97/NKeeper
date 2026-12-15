@@ -15,7 +15,7 @@ internal static class SshScript
     public static async Task<(int Exit, string Output, string Errors)> RunAsync(
         SshClient client, string script, TimeSpan timeout, string what, CancellationToken cancellationToken)
     {
-        using var command = client.CreateCommand(script);
+        using var command = await HostCommand.CreateAsync(client, script, cancellationToken);
         command.CommandTimeout = timeout;
         try
         {

@@ -99,6 +99,12 @@ public sealed class StorageServerFixture : IAsyncLifetime
         await _container!.ExecAsync(["rm", "-f", "/etc/sudoers.d/nkeeper-test"]);
     }
 
+    /// <summary>Lets the test user use sudo only with its password, as on most hosts.</summary>
+    public async Task RequireSudoPasswordAsync()
+    {
+        await _container!.ExecAsync(["sh", "-c", $"echo '{UserName} ALL=(ALL) ALL' > /etc/sudoers.d/nkeeper-test && chmod 440 /etc/sudoers.d/nkeeper-test"]);
+    }
+
     public async ValueTask DisposeAsync()
     {
         if (_container is not null)

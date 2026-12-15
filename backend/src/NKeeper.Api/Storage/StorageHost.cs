@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using NKeeper.Api.RemoteSessions;
+using NKeeper.Api.Ssh;
 using Renci.SshNet;
 using Renci.SshNet.Common;
 
@@ -85,7 +86,7 @@ internal sealed record StorageCommand(string Script, string Description);
 /// <summary>
 /// A Linux host's shared storage, over SSH: iSCSI sessions and targets (<c>iscsiadm</c>), multipath
 /// maps (<c>multipath</c>) and DRBD resources (<c>drbdsetup</c>, <c>drbdadm</c>). Reading them and
-/// changing them needs root, or sudo without a password. Every value put in a command line is
+/// changing them needs root, or sudo (see <see cref="HostCommand"/>). Every value put in a command line is
 /// checked against what the host itself reported (or, for discovery, a strict address format).
 /// </summary>
 internal static partial class StorageHost
@@ -214,8 +215,18 @@ internal static partial class StorageHost
     private static readonly TimeSpan ActionTimeout = TimeSpan.FromSeconds(150);
 
     /// <summary>The host's storage now.</summary>
-    public static async Task<StorageStatus> GetStatusAsync(SshClient client, CancellationToken cancellationToken) =>
-        ParseStatus(await RunAsync(client, StatusScript, StatusTimeout, "Reading the host's storage", cancellationToken));
+    public static async Task<StorageStatus> GetStatusAsync(SshClient client, CancellationToken cancellationToken)
+    {
+        var output = await RunAsync(client, StatusScript, StatusTimeout, "Reading the host's storage", cancellationToken);
+        try
+        {
+            return ParseStatus(output);
+        }
+        catch (SessionException ex) when (ex.Message == RootMessage)
+        {
+            throw new SessionException(ex.Code, ex.Message + SudoAccess.Tried(client), ex);
+        }
+    }
 
     /// <summary>Runs an action's command; returns everything it printed (its errors and warnings too).</summary>
     public static Task<string> RunActionAsync(SshClient client, StorageCommand command, CancellationToken cancellationToken) =>
@@ -668,8 +679,7 @@ internal static partial class StorageHost
         return $"{what} failed: {(why.Length > 1000 ? why[..1000] + "…" : why)}.";
     }
 
-    private const string RootMessage =
-        "Reading and managing iSCSI, multipath and DRBD needs root: sign in as root, or as a user who may use sudo without a password.";
+    private const string RootMessage = $"Reading and managing iSCSI, multipath and DRBD needs root: {SudoAccess.Ways}.";
 
     private static string IscsiNodeCommand(string target, string portal, string verb) =>
         $"$p iscsiadm -m node -T '{Checked(target, Iqn())}' -p '{Checked(portal, PortalFormat())}' {verb}";
@@ -689,7 +699,7 @@ internal static partial class StorageHost
     /// <param name="withErrors">Return what it wrote to stderr too (after its output), e.g. iscsiadm's messages.</param>
     private static async Task<string> RunAsync(SshClient client, string script, TimeSpan timeout, string what, CancellationToken cancellationToken, bool withErrors = false)
     {
-        using var command = client.CreateCommand(script);
+        using var command = await HostCommand.CreateAsync(client, script, cancellationToken);
         command.CommandTimeout = timeout;
         try
         {
@@ -702,7 +712,9 @@ internal static partial class StorageHost
 
         return command.ExitStatus is 0
             ? withErrors ? $"{command.Result}\n{command.Error}" : command.Result
-            : throw new SessionException(SessionErrorCodes.ConnectionFailed, RefusedMessage(what, command.Error.Trim(), command.ExitStatus));
+            : throw new SessionException(SessionErrorCodes.ConnectionFailed, RefusedMessage(what, command.Error.Trim(), command.ExitStatus) is var message && message == RootMessage
+                ? message + SudoAccess.Tried(client)
+                : message);
     }
 
     /// <summary>Splits the output at its <c>@@name</c> lines.</summary>

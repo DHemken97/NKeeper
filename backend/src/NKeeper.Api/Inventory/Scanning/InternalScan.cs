@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using NKeeper.Api.Contracts.Inventory;
 using NKeeper.Api.RemoteSessions;
+using NKeeper.Api.Ssh;
 using NKeeper.Infrastructure.Inventory;
 using Renci.SshNet;
 using Renci.SshNet.Common;
@@ -123,7 +124,7 @@ internal static class InternalScan
         }
 
         // Run with sh whatever the login shell is (bash, zsh, fish...).
-        using var command = client.CreateCommand($"sh -c '{Script.Replace("'", "'\\''", StringComparison.Ordinal)}'");
+        using var command = await HostCommand.CreateAsync(client, $"sh -c '{Script.Replace("'", "'\\''", StringComparison.Ordinal)}'", cancellationToken);
         command.CommandTimeout = CommandTimeout;
         try
         {
@@ -228,7 +229,7 @@ internal static class InternalScan
         {
             var via = sshPort is { } port ? $" on port {port}" : "";
             notes.Add(isProxmoxNode
-                ? $"This is a Proxmox VE node, so it can be a KVM host, reached over SSH{via} (as root, or a user with passwordless sudo)."
+                ? $"This is a Proxmox VE node, so it can be a KVM host, reached over SSH{via} (as root, or a user who may use sudo)."
                 : $"libvirt (virsh) is installed, so this can be a KVM host, reached over SSH{via}.");
         }
 
@@ -274,7 +275,7 @@ internal static class InternalScan
     {
         if (value == "(unreadable)")
         {
-            notes?.Add("The serial number can only be read as root: scan as root, or as a user with passwordless sudo, to record it.");
+            notes?.Add("The serial number can only be read as root: scan as root, or as a user who may use sudo (without a password, or with the password saved on the credential), to record it.");
             return null;
         }
 

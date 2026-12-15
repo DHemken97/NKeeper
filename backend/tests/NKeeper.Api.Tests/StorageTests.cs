@@ -359,7 +359,77 @@ public sealed class StorageTests(PostgresServerFixture postgres, StorageServerFi
         var response = await _client.SendJsonAsync(HttpMethod.Post, "/api/storage/status", Request(host), Ct);
 
         Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
-        Assert.Contains("sudo without a password", await response.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+        var message = await response.Content.ReadAsStringAsync(Ct);
+        Assert.Contains("needs root", message, StringComparison.Ordinal);
+        Assert.Contains("this user isn't allowed to use sudo on this host", message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ASudoThatAsksForAPassword_IsGivenTheSavedLoginPassword()
+    {
+        var host = await CreateTrustedHostAsync();
+        await san.RequireSudoPasswordAsync();
+
+        var storage = Storage(await PostAsync("/api/storage/status", Request(host)));
+        Assert.Equal("iqn.1993-08.org.debian:01:san-test", storage.Iscsi!.InitiatorName);
+
+        // Actions run as root the same way.
+        var down = Storage(await ActAsync(host, StorageActions.DrbdDown, name: "r0"));
+        Assert.False(down.Drbd![0].Up);
+    }
+
+    [Theory]
+    [InlineData("Use", false)]
+    [InlineData("Manage", true)]
+    public async Task TheSavedPassword_GivesRoot_OnlyToThoseWhoMayManageTheHost(string level, bool root)
+    {
+        var host = await CreateTrustedHostAsync();
+        await san.RequireSudoPasswordAsync();
+        await _factory.CreateUserAsync("bob", "bob@nkeeper.test", "Bob-Passw0rd-123");
+        var users = await _client.GetFromJsonAsync<List<JsonElement>>("/api/users", Ct);
+        var bobId = users!.Single(u => u.GetProperty("userName").GetString() == "bob").GetProperty("id").GetString();
+        (await _client.SendJsonAsync(HttpMethod.Put, $"/api/users/{bobId}/grants", new { grants = new[] { new { hostId = host.Id, level } } }, Ct)).EnsureSuccessStatusCode();
+        using var bob = _factory.CreateDefaultClient(new Microsoft.AspNetCore.Mvc.Testing.Handlers.CookieContainerHandler(new System.Net.CookieContainer()));
+        (await bob.LoginAsync("bob", "Bob-Passw0rd-123", Ct)).EnsureSuccessStatusCode();
+
+        var response = await bob.SendJsonAsync(HttpMethod.Post, "/api/storage/status", Request(host), Ct);
+
+        // Use-only: the tools work only with what the login may do without the password, as before.
+        Assert.Equal(root ? HttpStatusCode.OK : HttpStatusCode.BadGateway, response.StatusCode);
+        if (!root)
+        {
+            Assert.Contains("needs root", await response.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task ASudoThatDoesntAskForThePassword_IsNotSentIt()
+    {
+        var host = await CreateTrustedHostAsync();
+        // No password for the shell only: "sudo -n true" fails, so NKeeper would otherwise send the password.
+        Assert.Equal(0, await san.ExecAsync(
+            $"echo '{StorageServerFixture.UserName} ALL=(ALL) ALL' > /etc/sudoers.d/nkeeper-test"
+            + $" && echo '{StorageServerFixture.UserName} ALL=(ALL) NOPASSWD: /bin/sh, /bin/bash, /bin/ash' >> /etc/sudoers.d/nkeeper-test"));
+
+        var response = await _client.SendJsonAsync(HttpMethod.Post, "/api/storage/status", Request(host), Ct);
+
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+        var message = await response.Content.ReadAsStringAsync(Ct);
+        Assert.Contains("didn't ask for the password, so NKeeper doesn't send it", message, StringComparison.Ordinal);
+        Assert.DoesNotContain(StorageServerFixture.Password, message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ACredentialsSudoPassword_IsUsedInsteadOfItsLoginPassword()
+    {
+        var host = await CreateTrustedHostAsync(sudoPassword: "Not-The-Right-One");
+        await san.RequireSudoPasswordAsync();
+
+        var response = await _client.SendJsonAsync(HttpMethod.Post, "/api/storage/status", Request(host), Ct);
+
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+        Assert.Contains("sudo didn't accept the saved password", await response.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+        Assert.True(host.Credentials[0].HasSudoPassword);
     }
 
     [Fact]
@@ -408,22 +478,22 @@ public sealed class StorageTests(PostgresServerFixture postgres, StorageServerFi
         return await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
     }
 
-    private async Task<HostResponse> CreateHostAsync()
+    private async Task<HostResponse> CreateHostAsync(string? sudoPassword = null)
     {
         var response = await _client.SendJsonAsync(HttpMethod.Post, "/api/hosts", new
         {
             name = $"san-{Guid.NewGuid():N}",
             ipAddress = StorageServerFixture.Address,
             services = new[] { new { protocol = "Ssh", port = (int?)san.Port } },
-            credentials = new[] { new { username = StorageServerFixture.UserName, password = StorageServerFixture.Password } },
+            credentials = new[] { new { username = StorageServerFixture.UserName, password = StorageServerFixture.Password, sudoPassword } },
         }, Ct);
         Assert.True(response.StatusCode == HttpStatusCode.Created, await response.Content.ReadAsStringAsync(Ct));
         return (await response.Content.ReadFromJsonAsync<HostResponse>(Json, Ct))!;
     }
 
-    private async Task<HostResponse> CreateTrustedHostAsync()
+    private async Task<HostResponse> CreateTrustedHostAsync(string? sudoPassword = null)
     {
-        var host = await CreateHostAsync();
+        var host = await CreateHostAsync(sudoPassword);
         var first = await PostAsync("/api/storage/status", Request(host));
         await PostAsync("/api/storage/status", Request(host, trust: first.GetProperty("hostKey").GetProperty("fingerprint").GetString()));
         return host;

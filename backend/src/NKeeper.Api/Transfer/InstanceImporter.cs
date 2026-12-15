@@ -232,6 +232,7 @@ internal sealed class InstanceImporter(
                     // Re-encrypted with this instance's own keys.
                     ProtectedPassword = c.Password is null ? null : protector.Protect(c.Password),
                     ProtectedPrivateKey = c.PrivateKey is null ? null : protector.Protect(c.PrivateKey),
+                    ProtectedSudoPassword = c.SudoPassword is null ? null : protector.Protect(c.SudoPassword),
                 })],
                 TrustedKeys = [.. host.TrustedKeys.Select(k => new HostTrustedKey
                 {
