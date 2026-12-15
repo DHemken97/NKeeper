@@ -66,6 +66,7 @@ public sealed class LibvirtDefinitionTests
             </arch>
           </guest>
         </capabilities>
+
         """;
 
     private static readonly IReadOnlyList<GuestDisk> ProxyDisks =
