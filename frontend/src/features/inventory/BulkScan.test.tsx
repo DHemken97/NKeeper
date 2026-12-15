@@ -237,6 +237,31 @@ describe('bulk internal scans', () => {
     expect(bodyFor(scans, 'h-web1')).toEqual({ serviceIndex: 0, credentialId: 'c-web1' })
   })
 
+  it('leaves Remote Desktop out until it is ticked, and uses it only for hosts with no SSH or RPC', async () => {
+    const rdp = { protocol: 'Rdp' as const, port: null, label: null, rdpSecurity: null }
+    const desktopOnly = makeHost('desk', { services: [rdp] })
+    const both = makeHost('both', { services: [rdp, ssh] })
+    const { scans, user } = renderWorkspace(() => jsonResponse(200, { status: 'ready', findings: findings('AA:BB:CC:00:00:05'), hostKey: null }), [
+      both,
+      desktopOnly,
+      web1,
+    ])
+
+    const setup = await scanAll(user, 'both', 'web1')
+    expect(within(setup).getByRole('checkbox', { name: /^Remote Desktop/ })).not.toBeChecked()
+    expect(within(setup).getByRole('checkbox', { name: /^SSH/ })).toBeChecked()
+    expect(within(setup).getByRole('button', { name: 'Scan 2 hosts' })).toBeInTheDocument()
+
+    await user.click(within(setup).getByRole('checkbox', { name: /^Remote Desktop/ }))
+    await user.click(within(setup).getByRole('button', { name: 'Scan 3 hosts' }))
+
+    await screen.findByRole('dialog', { name: /^Scanned/ })
+    expect(bodyFor(scans, 'h-desk')).toEqual({ serviceIndex: 0, credentialId: 'c-desk' })
+    // Its SSH service comes after the desktop one, but SSH is used.
+    expect(bodyFor(scans, 'h-both')).toEqual({ serviceIndex: 1, credentialId: 'c-both' })
+    expect(bodyFor(scans, 'h-web1')).toEqual({ serviceIndex: 0, credentialId: 'c-web1' })
+  })
+
   it('gives one login’s domain only to hosts scanned over RPC', async () => {
     const { scans, user } = renderWorkspace(() => jsonResponse(200, { status: 'ready', findings: findings('AA:BB:CC:00:00:04'), hostKey: null }), windowsHosts)
 
@@ -244,7 +269,7 @@ describe('bulk internal scans', () => {
     await user.click(within(setup).getByRole('radio', { name: /One login for all/ }))
     await user.type(within(setup).getByLabelText('Username'), 'admin')
     await user.type(within(setup).getByLabelText('Password'), 's3cret')
-    await user.type(within(setup).getByLabelText('Domain (RPC only, optional)'), 'CORP')
+    await user.type(within(setup).getByLabelText('Domain (RPC and RDP only, optional)'), 'CORP')
     await user.click(within(setup).getByRole('button', { name: 'Scan 3 hosts' }))
 
     await screen.findByRole('dialog', { name: /^Scanned/ })
