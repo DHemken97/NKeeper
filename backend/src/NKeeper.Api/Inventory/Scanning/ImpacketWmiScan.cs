@@ -84,7 +84,7 @@ internal static class ImpacketWmiScan
     private static JsonElement.ArrayEnumerator Rows(JsonElement root, string name) =>
         (root.TryGetProperty(name, out var rows) && rows.ValueKind == JsonValueKind.Array ? rows : EmptyArray).EnumerateArray();
 
-    private static readonly JsonElement EmptyArray = JsonDocument.Parse("[]").RootElement;
+    private static readonly JsonElement EmptyArray = JsonElement.Parse("[]");
 
     internal static string? Text(JsonElement item, string property) =>
         item.ValueKind == JsonValueKind.Object && item.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 } text ? text.Trim() : null;

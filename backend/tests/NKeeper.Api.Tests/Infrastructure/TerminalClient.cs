@@ -137,7 +137,7 @@ public sealed class TerminalClient : IAsyncDisposable
                 await HandleGuacamoleAsync(Encoding.UTF8.GetString(message.ToArray()), cancellationToken);
                 break;
             default:
-                var json = JsonDocument.Parse(message.ToArray()).RootElement.Clone();
+                var json = JsonElement.Parse(message.ToArray());
                 _connected |= json.GetProperty("type").GetString() == "connected";
                 _messages.Enqueue(json);
                 break;

@@ -90,7 +90,7 @@ public sealed class AuditTests(PostgresServerFixture postgres) : IAsyncLifetime
         var recordingId = end.GetProperty("recordingId").GetString();
         var cast = await _admin.GetStringAsync($"/api/audit/recordings/{recordingId}/cast", Ct);
         var lines = cast.Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        var header = JsonDocument.Parse(lines[0]).RootElement;
+        var header = JsonElement.Parse(lines[0]);
         Assert.Equal((2, 100, 30), (header.GetProperty("version").GetInt32(), header.GetProperty("width").GetInt32(), header.GetProperty("height").GetInt32()));
         Assert.Contains(lines, l => l.Contains("\"o\"", StringComparison.Ordinal) && l.Contains("you said: show run", StringComparison.Ordinal));
         Assert.Contains(lines, l => l.Contains("\"r\",\"120x40\"", StringComparison.Ordinal));
