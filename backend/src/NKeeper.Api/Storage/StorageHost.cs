@@ -644,11 +644,29 @@ internal static partial class StorageHost
         return comma > 0 ? trimmed[..comma] : trimmed;
     }
 
-    /// <summary>Why the host refused <paramref name="what"/> (e.g. "iSCSI login · …"): its tool's first line of complaint, or what NKeeper needs.</summary>
-    internal static string RefusedMessage(string what, string error, int? exitStatus) =>
-        error.Contains("sudo", StringComparison.OrdinalIgnoreCase) && error.Contains("password", StringComparison.OrdinalIgnoreCase)
-            ? RootMessage
-            : $"{what} failed: {(error.Length > 0 ? error.Split('\n')[0].Trim() : $"exit code {exitStatus}")}.";
+    /// <summary>
+    /// Why the host refused <paramref name="what"/> (e.g. "iSCSI login · …"): its tool's complaint, or
+    /// what NKeeper needs. Every line is kept, since tools often put the reason after a summary line
+    /// (virsh: "error: Failed to start domain …" then "error: Cannot access storage file …").
+    /// </summary>
+    internal static string RefusedMessage(string what, string error, int? exitStatus)
+    {
+        if (error.Contains("sudo", StringComparison.OrdinalIgnoreCase) && error.Contains("password", StringComparison.OrdinalIgnoreCase))
+        {
+            return RootMessage;
+        }
+
+        var lines = error.Split('\n')
+            .Select(l => l.Trim())
+            .Select(l => l.StartsWith("error: ", StringComparison.Ordinal) ? l["error: ".Length..] : l)
+            .Select(l => l.TrimEnd('.').Trim())
+            .Where(l => l.Length > 0)
+            .Distinct(StringComparer.Ordinal)
+            .Take(8)
+            .ToList();
+        var why = lines.Count > 0 ? string.Join("; ", lines) : $"exit code {exitStatus}";
+        return $"{what} failed: {(why.Length > 1000 ? why[..1000] + "…" : why)}.";
+    }
 
     private const string RootMessage =
         "Reading and managing iSCSI, multipath and DRBD needs root: sign in as root, or as a user who may use sudo without a password.";

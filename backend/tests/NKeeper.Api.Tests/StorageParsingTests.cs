@@ -169,4 +169,16 @@ public sealed class StorageParsingTests
         Assert.Throws<SessionException>(() => StorageHost.CommandFor(StorageActions.IscsiRescan, null, null, null, status));
         Assert.Throws<SessionException>(() => StorageHost.CommandFor(StorageActions.DrbdUp, null, null, "r0' ; reboot", status));
     }
+
+    [Fact]
+    public void ARefusal_KeepsEveryLineOfTheToolsComplaint()
+    {
+        Assert.Equal(
+            "Starting it failed: Failed to start domain 'web'; Cannot access storage file '/srv/vms/web_swap.img': No such file or directory.",
+            StorageHost.RefusedMessage("Starting it", "error: Failed to start domain 'web'\nerror: Cannot access storage file '/srv/vms/web_swap.img': No such file or directory\n\n", 1));
+        Assert.Equal(
+            "iSCSI login · iqn.x · 10.0.0.5:3260 failed: iscsiadm: Could not login to [iface: default, target: iqn.x, portal: 10.0.0.5,3260]; iscsiadm: initiator reported error (24 - iSCSI login failed due to authorization failure).",
+            StorageHost.RefusedMessage("iSCSI login · iqn.x · 10.0.0.5:3260", "iscsiadm: Could not login to [iface: default, target: iqn.x, portal: 10.0.0.5,3260].\niscsiadm: initiator reported error (24 - iSCSI login failed due to authorization failure)\n", 24));
+        Assert.Equal("Multipath flush · mpatha failed: exit code 1.", StorageHost.RefusedMessage("Multipath flush · mpatha", "", 1));
+    }
 }
