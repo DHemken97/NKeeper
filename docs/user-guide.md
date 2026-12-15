@@ -102,8 +102,14 @@ A host has:
   - **Tags** are `name: value` pairs (the value is optional), e.g. `site: Datacenter A`, `env: production`, `role: sql`. A host can have the same tag name twice with different values. Tags are what you group, search and grant access by; hosts don't live in folders.
   - **Services** are the ways to connect: SSH, Telnet, RDP, RPC, VNC, HTTP, HTTPS, KVM, Proxmox, iDRAC, Microsoft SQL Server, Oracle, SAP ASE and Rep Server (SAP Replication Server). Those are the only types you can add. A host may still have an SFTP, FTP, WinRM, PowerShell or Other service from an older version; its details mark it *Not supported*, and editing the host says it will be removed when you save (cancel to keep it). Each has an optional port and label. The first one is the default. An **iDRAC** service also has the iDRAC's own **address**, since it isn't the server's. A **SQL Server** service has an optional **instance** name (empty for the default instance). When you save a host with a new SQL Server service (in the editor, a scan or a bulk edit), NKeeper adds an `sa` credential used with that instance alone, without a password: set its password before you use it, or delete it. It isn't added when an `sa` credential already covers the instance, and isn't brought back once you delete it. An **Oracle** service needs its **service name**.
   - **Tools** are the checkboxes under an SSH or RPC service: which of **Connect ▸ Tools** it offers (**Files**, **Storage**, **Journal** and **SELinux** on SSH; **Event Log Viewer** on RPC). All are on by default. For SSH on a Windows host, for example, untick Journal, SELinux and Storage. This tidies the menus; it isn't a permission, as anyone who can open the service can run the same things in a terminal.
-  - **Credentials** have a username, domain, label, password, SSH private key and notes. Passwords and keys are **write-only**: once saved, NKeeper only shows that one is stored. Leave the field empty when editing to keep it, or choose to clear it.
+  - **Credentials** have a username, domain, label, password, SSH private key, sudo password and notes. Passwords and keys are **write-only**: once saved, NKeeper only shows that one is stored. Leave the field empty when editing to keep it, or choose to clear it.
   - **Use with** says which of the host's services a credential is for: **All services** (the default), or the ones you tick. For example, `sa` only for MS SQL and `administrator` only for RDP and RPC: the Connect, Tools and Scan menus then offer each only where it belongs, and NKeeper refuses it for any other service. A credential follows its services when you reorder them, and isn't given services you add later (tick them too).
+  - <a id="root-for-nkeepers-tools"></a>**Root for NKeeper's tools.** Scans, Storage, SELinux, the journal, KVM, Proxmox and migrations run their commands as root when they can:
+    - a **root** login, or a user who may use **`sudo` without a password**, works as always;
+    - otherwise, NKeeper gives `sudo` the credential's **sudo password**, else its **login password** (a credential with an SSH key needs the sudo password: its password is the key's passphrase). Each command then runs in a root shell started with `sudo -S`, given the password on its input, so it never appears in a command line or the host's process list;
+    - **only administrators and people with Manage access** to the host get this. People with Use access can still run the tools, but only with what the login can do without the password;
+    - terminals and file transfers **never** use it: you get the login's own shell, and type `sudo` yourself;
+    - before sending the password, NKeeper checks that `sudo` really asks for it. If it doesn't (for example a `NOPASSWD` rule just for the shell), the password isn't sent. When `sudo` refuses it (wrong password, a user not in sudoers, `Defaults requiretty`), the tool's "needs root" message says which.
 
 Administrators add hosts with **New host**. Anyone with *Manage* access can **Edit** or **Delete** a host.
 
@@ -142,10 +148,10 @@ Administrators can bring in an mRemoteNG connection file with **Import** (next t
   - the hostname and operating system;
   - the MAC address of the network interface NKeeper reached;
   - the TCP ports it listens on, except those that only listen on localhost;
-  - **SQL Server**: the port `sqlservr` listens on and the one set in `/var/opt/mssql/mssql.conf` (seeing SQL Server's process needs root, or `sudo` without a password; otherwise it's found by its install and configuration);
+  - **SQL Server**: the port `sqlservr` listens on and the one set in `/var/opt/mssql/mssql.conf` (seeing SQL Server's process needs root (see [Root for NKeeper's tools](#root-for-nkeepers-tools)); otherwise it's found by its install and configuration);
   - **Oracle**: the databases in `/etc/oratab`, the running instances (`ora_pmon_<SID>`), the listener's port, and the service names it offers (`lsnrctl status`, when the login may run it; its internal XDB, `SYS$` and GUID-named services are left out);
   - the local accounts that can log in (a real shell; root and regular users);
-  - the CPU cores (`nproc`), installed memory (`lsmem`, else the kernel's total) and, on physical hardware, the serial number. Only root can read the serial number on most systems: scan as root, or as a user with passwordless sudo, to get it.
+  - the CPU cores (`nproc`), installed memory (`lsmem`, else the kernel's total) and, on physical hardware, the serial number. Only root can read the serial number on most systems: scan as root (see [Root for NKeeper's tools](#root-for-nkeepers-tools)) to get it.
 
   **On the network, an internal scan is a single SSH login**, like an administrator's, so it suits places that don't allow scanning. The commands only read local state and contact no other machines. It needs Linux or another Unix with `sh`, or Windows with OpenSSH.
 
@@ -278,7 +284,7 @@ Any Linux host with an SSH service has **Connect ▸ Tools ▸ Storage ▸ crede
 - **Multipath** (`multipath`, from multipath-tools or device-mapper-multipath): each map with its WWID, device, vendor and size, and every path's device-mapper, checker and kernel state. A map is green when all its paths are ready. **Reload maps** after changing the configuration, and **Flush** a map that's no longer used. **Rename** a map to give it a name of your own: NKeeper sets the alias in the map's block in the host's multipath configuration (or adds `/etc/multipath/conf.d/nkeeper-alias-<wwid>.conf` when it has none) and reloads the maps. If the map doesn't take the name, the configuration is put back. A rename applies to this host only, and whatever has the map open keeps working, but its old `/dev/mapper` name goes away, so change anything that refers to it (fstab, LVM filters, DRBD, VM disks).
 - **DRBD** (`drbdadm` and `drbdsetup`): every configured resource, including those that are down, with this node's role, its disks' states and each peer's connection, role, replication and sync progress. Bring a resource **Up** or **Down**, make it **Primary** or **Secondary**, **Connect** or **Disconnect** its peers, or **Adjust** it to its configuration.
 - **Asks first:** logging out, flushing, taking a resource down, changing its role and disconnecting it say what will happen and wait for you to confirm. The tools still refuse what would break something in use (a mounted map or a primary in use), and the tab shows their answer.
-- **Root:** the tools need root. Sign in as root, or as a user who may use `sudo` without a password.
+- **Root:** the tools need root (see [Root for NKeeper's tools](#root-for-nkeepers-tools)).
 - **Logins and trust** are the same as SSH. Each change is recorded in the audit log (category *Storage*), with what it acted on.
 
 ## Event Log Viewer (Windows)
@@ -303,7 +309,7 @@ Any Linux host with systemd and an SSH service has **Connect ▸ Tools ▸ Journ
 - **Search** is a regular expression on the message, run on the host. Written in lower case it ignores case; any capital makes it case-sensitive. It needs systemd 237 or later (not CentOS 7).
 - **Reading:** click a message to see all of it, with its unit, PID and host. Each read gets up to 200 entries; **Load older entries** gets the next ones. **Find** only searches the entries already loaded. Messages over 4 KB aren't sent by the journal, and say so.
 - **Follow** shows new entries as they arrive, on one SSH connection, so watching doesn't fill the journal with logins. It needs an empty **Stop**. A tab keeps the newest 5,000 entries.
-- **The login:** root or a user who may use `sudo` without a password sees everything. So does one in the `systemd-journal` group. Others see only their own entries, and the tab says so.
+- **The login:** root (see [Root for NKeeper's tools](#root-for-nkeepers-tools)) sees everything. So does one in the `systemd-journal` group. Others see only their own entries, and the tab says so.
 - **Logins and trust** are the same as SSH. Reading and following are recorded in the audit log (category *Linux journals*), but what the entries said isn't.
 
 ## SELinux
@@ -502,7 +508,7 @@ Add a **KVM** service (port 22 by default) to a hypervisor host, with an SSH cre
 - **The VM list** is the whole cluster's, read with `pvesh`, with a **Node** column. Containers and templates aren't listed.
 - **The console** is VNC, opened the way Proxmox's own console opens it: `qm vncproxy` relays the VM's display, with a one-time VNC password that NKeeper sets and uses for you. VMs on other nodes of the cluster are reached through the node you connected to, over the cluster's own SSH between nodes.
 - **No console:** a VM whose display is a serial terminal (`vga: serial0`) or `none` has no console button.
-- **On the node:** `pvesh` and `qm` need **root**. Sign in as root, or as a user who may use `sudo` without a password. TCP forwarding isn't needed.
+- **On the node:** `pvesh` and `qm` need **root (see [Root for NKeeper's tools](#root-for-nkeepers-tools))**. TCP forwarding isn't needed.
 - **Idle consoles:** Proxmox ends a console after 15 minutes with nothing happening on it. **Reconnect** opens it again.
 
 ## Proxmox consoles (through the Proxmox API)
@@ -576,7 +582,7 @@ Add a **Proxmox** service (HTTPS, port 8006 by default) to a Proxmox VE node, wi
 
 Tidying up the old host (logging out, taking DRBD down, deleting old copies) never puts the migration back: if it fails, the migration is done with a warning, and the step says why.
 
-**What the hosts need:** root, or sudo without a password, on both, and the tools for their storage (`iscsiadm`, `multipath`, `drbdadm`, `lvm`). libvirt moves a VM offline by defining it on the new host (`virsh dumpxml` / `define`) and removing it from the old one, so the hosts don't need SSH between them for that. The migration's start and end are in the audit log.
+**What the hosts need:** root (see [Root for NKeeper's tools](#root-for-nkeepers-tools)) on both, and the tools for their storage (`iscsiadm`, `multipath`, `drbdadm`, `lvm`). libvirt moves a VM offline by defining it on the new host (`virsh dumpxml` / `define`) and removing it from the old one, so the hosts don't need SSH between them for that. The migration's start and end are in the audit log.
 
 ## Dell iDRAC (virtual console, status and power, RACADM)
 

@@ -123,6 +123,8 @@ export interface HostCredential {
   notes: string | null
   hasPassword: boolean
   hasPrivateKey: boolean
+  /** Whether it has a separate password for sudo (absent from older servers). */
+  hasSudoPassword?: boolean
   /** The services (their IDs) this credential is used with; null or absent for all of them. */
   serviceIds?: string[] | null
 }
@@ -192,6 +194,8 @@ export interface HostCredentialInput {
   clearPassword?: boolean
   privateKey?: string
   clearPrivateKey?: boolean
+  sudoPassword?: string
+  clearSudoPassword?: boolean
   /** New credential starting from another credential's stored secrets (cloning a host). */
   copyFromCredentialId?: string
   /** The services (positions in the request's list) it's used with; null for all of them. */
@@ -517,6 +521,8 @@ export interface BulkCredentialUpdate extends BulkCredentialMatch {
   clearPassword?: boolean
   privateKey?: string
   clearPrivateKey?: boolean
+  sudoPassword?: string
+  clearSudoPassword?: boolean
 }
 
 /** A network the NKeeper server is on, suggested as a network scan's target. */

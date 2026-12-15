@@ -52,7 +52,8 @@ Start with the logs: `docker compose logs -f backend` (Docker), `journalctl -u n
 | Migration: "Unmount … failed: target is busy" (and it was put back) | Something else on the old host uses that file system: another VM's disk, a shell in that folder, a backup. Stop it and migrate again. |
 | Migration: "… is Inconsistent, not UpToDate" | The DRBD resource on the new host is still syncing. Wait until `drbdadm status` shows UpToDate there. |
 | Migration: a live move turned offline | The check says why: the disks are image files on a file system that can't be mounted on two hosts at once, the old host can't reach the new one over SSH, or it's a container. |
-| Storage: "needs root" | `iscsiadm`, `multipath` and `drbdsetup` only run as root. Use a root credential, or let the user run `sudo` without a password. |
+| Storage (or SELinux, Proxmox): "needs root" | These tools only run as root. Use a root credential, let the user run `sudo` without a password, or save the user's password (or, for an SSH key, its **sudo password**) on the credential. Only administrators and people with Manage access to the host get root that way. The end of the message says why `sudo` refused a saved password. |
+| "…requiretty…" | The host's sudo only works from a terminal. Remove `Defaults requiretty` from `/etc/sudoers` (it's in older CentOS/RHEL 6 and 7 installs), or add `Defaults:<user> !requiretty`. |
 | Storage: a section is missing | NKeeper shows only the tools it finds on the host (looking in `/usr/sbin` and `/sbin` too). Install open-iscsi / iscsi-initiator-utils, multipath-tools / device-mapper-multipath, or drbd-utils. |
 | Storage: "iSCSI discovery … failed: cannot make connection" | The **host**, not the NKeeper server, connects to the portal. Check the address and port (3260 by default) from the host. |
 | Storage: Flush, Secondary or Down is refused | Something still uses the device (a mount, LVM, a VM or another map). Stop using it first; NKeeper shows the tool's own message. |
@@ -62,7 +63,7 @@ Start with the logs: `docker compose logs -f backend` (Docker), `journalctl -u n
 | Proxmox console or task: "isn't allowed to do this" | The account needs **VM.Console** on the VM for consoles, **VM.PowerMgmt** for power actions and **VM.Migrate** for migrations (in Proxmox: Datacenter ▸ Permissions, e.g. the PVEVMUser or PVEVMAdmin role on `/vms/<id>`). |
 | Proxmox: no "Proxmox console" under Connect, or no Tasks ▸ Proxmox | The VM must be linked to its node by a scan of the node (which records its Proxmox VM ID), and the node needs a Proxmox service that you can see. |
 | Proxmox: a shutdown never finishes | The guest didn't respond to the shutdown request. Install the QEMU guest agent or make sure it handles ACPI, or use Stop. |
-| KVM on Proxmox: "Proxmox refused the request" | `pvesh` and `qm` only run as root. Use a root credential, or let the user run `sudo` without a password. |
+| KVM on Proxmox: "Proxmox refused the request" | `pvesh` and `qm` only run as root. Use a root credential, let the user run `sudo` without a password, or save its password on the credential. |
 | KVM on Proxmox: the console of a VM on another node doesn't open | NKeeper reaches other nodes the way Proxmox does, with `ssh root@<node>` from the node you connected to. Check that `ssh root@<node> true` works there without a prompt (`pvecm updatecerts` repairs the cluster's keys), or add that node to NKeeper and open the console from it. The API's log says why the console proxy stopped. |
 | KVM: a VNC console says libvirt didn't give NKeeper the password | libvirt reveals console passwords only to accounts with full (read-write) access. Give the SSH user that access (e.g. the `libvirt` group), or remove the VM's VNC password. |
 
