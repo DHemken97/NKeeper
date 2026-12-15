@@ -84,7 +84,7 @@ export interface GuestActions {
 }
 
 /** What Tasks ▸ Proxmox (or KVM) can do to a VM or container. */
-export type GuestTask = 'migrate' | 'shutdown' | 'reboot' | 'pause' | 'hibernate' | 'stop' | 'reset' | 'resume' | 'start'
+export type GuestTask = 'migrate' | 'shutdown' | 'reboot' | 'pause' | 'hibernate' | 'stop' | 'reset' | 'resume' | 'start' | 'autostart'
 
 /** Each task's menu label, and whether it loses unsaved work (it asks with a red button). */
 export const GUEST_TASKS: Record<GuestTask, { label: string; danger?: boolean }> = {
@@ -97,6 +97,7 @@ export const GUEST_TASKS: Record<GuestTask, { label: string; danger?: boolean }>
   reset: { label: 'Reset', danger: true },
   resume: { label: 'Resume' },
   start: { label: 'Start' },
+  autostart: { label: 'Autostart' },
 }
 
 /**
@@ -142,7 +143,7 @@ function guestTaskEntries(host: Host, actions: Pick<HostMenuActions, 'guests'>):
     })
   const entry = (task: GuestTask): MenuEntry => ({
     kind: 'item',
-    label: task === 'migrate' ? 'Migrate…' : GUEST_TASKS[task].label,
+    label: task === 'migrate' || task === 'autostart' ? `${GUEST_TASKS[task].label}…` : GUEST_TASKS[task].label,
     submenu: logins(task),
   })
   return [
@@ -157,6 +158,8 @@ function guestTaskEntries(host: Host, actions: Pick<HostMenuActions, 'guests'>):
         { kind: 'separator' },
         entry('resume'),
         entry('start'),
+        { kind: 'separator' },
+        entry('autostart'),
       ],
     },
   ]
