@@ -30,6 +30,9 @@ public sealed class InventoryLimits
     public const int CeilingBulkScanParallel = 32;
     public const int CeilingBulkRdpScanParallel = 16;
 
+    /// <summary>The longest <see cref="ConnectionNetworks"/> may be.</summary>
+    public const int ConnectionNetworksMaxLength = 2000;
+
     public int Id { get; set; } = SingletonId;
 
     public int MaxServicesPerHost { get; set; } = DefaultMaxServicesPerHost;
@@ -56,6 +59,13 @@ public sealed class InventoryLimits
     /// </summary>
     public int BulkRdpScanParallel { get; set; } = DefaultBulkRdpScanParallel;
 
+    /// <summary>
+    /// The networks whose connections internal scans record for the dependency map, in CIDR form and
+    /// separated by ", " (e.g. "10.0.0.0/8, 192.168.0.0/16"): connections to addresses outside them,
+    /// such as servers on the internet, aren't recorded. Null records every connection.
+    /// </summary>
+    public string? ConnectionNetworks { get; set; }
+
     public DateTimeOffset? UpdatedAtUtc { get; set; }
 
     public Guid? UpdatedByUserId { get; set; }
@@ -71,6 +81,7 @@ internal sealed class InventoryLimitsConfiguration : IEntityTypeConfiguration<In
     {
         builder.ToTable("InventoryLimits", t => t.HasCheckConstraint("CK_InventoryLimits_Singleton", $"\"Id\" = {InventoryLimits.SingletonId}"));
         builder.Property(l => l.Id).ValueGeneratedNever();
+        builder.Property(l => l.ConnectionNetworks).HasMaxLength(InventoryLimits.ConnectionNetworksMaxLength);
         builder.HasOne<ApplicationUser>().WithMany().HasForeignKey(l => l.UpdatedByUserId).OnDelete(DeleteBehavior.SetNull);
     }
 }

@@ -113,7 +113,15 @@ public sealed class HostScanController(HostAccess access) : ControllerBase
 
             if (findings.Connections.Count > 0)
             {
-                findings = findings with { Connections = await RecordConnectionsAsync(id, findings, candidates, cancellationToken) };
+                // Only connections to the networks set in Settings ▸ Limits (all, when none are set).
+                var db = HttpContext.RequestServices.GetRequiredService<NKeeperDbContext>();
+                var networks = ConnectionNetworks.Parse((await InventoryLimits.ReadAsync(db, cancellationToken)).ConnectionNetworks);
+                var inside = findings.Connections.Where(c => ConnectionNetworks.Includes(networks, c.TargetAddress)).ToList();
+                findings = findings with { Connections = inside, ConnectionsOutsideNetworks = findings.Connections.Count - inside.Count };
+                if (inside.Count > 0)
+                {
+                    findings = findings with { Connections = await RecordConnectionsAsync(id, findings, candidates, cancellationToken) };
+                }
             }
 
             return new ScanResponse("ready", findings, null);

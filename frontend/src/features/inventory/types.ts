@@ -458,6 +458,8 @@ export interface ScanFindings {
   serialNumber: string | null
   /** Internal scans of Linux hosts: outgoing connections found (the host's, and its guests'), as recorded. */
   connections?: ScannedConnection[]
+  /** Internal scans of Linux hosts: connections to addresses outside Settings ▸ Limits' networks, not recorded. */
+  connectionsOutsideNetworks?: number
 }
 
 /** An outgoing connection a scan found, and the host it was recorded on. */

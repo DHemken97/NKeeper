@@ -256,3 +256,21 @@
     border-top: 1px solid var(--color-border);
   }
 }
+
+.networks {
+  width: 16rem;
+  max-width: 100%;
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 0.8125rem;
+}
+
+.networks[aria-invalid='true'] {
+  border-color: var(--color-danger);
+}
+
+.networksInvalid {
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  color: var(--color-danger);
+  font-size: 0.875rem;
+}

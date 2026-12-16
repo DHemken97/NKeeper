@@ -283,6 +283,28 @@ describe('Tasks ▸ Scan', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
+  it('says how many connections were left out for being outside the recorded networks', async () => {
+    const { user } = renderWorkspace({
+      'POST /api/hosts/h-web01/scan/internal': () =>
+        jsonResponse(200, {
+          status: 'ready',
+          findings: {
+            ...findings,
+            connections: [
+              { virtualMachineId: null, targetAddress: '10.0.0.40', port: 5432, transport: 'tcp', method: 'socket', service: 'PostgreSQL', hostId: 'h-web01', hostName: 'web01' },
+            ],
+            connectionsOutsideNetworks: 3,
+          },
+          hostKey: null,
+        }),
+    })
+
+    await openMenu(user, 'Tasks', 'Scan', 'Internal', 'ops')
+    const summary = await screen.findByRole('region', { name: 'Outgoing connections' })
+    expect(summary).toHaveTextContent('1 connection from this host')
+    expect(summary).toHaveTextContent('3 connections to addresses outside the networks set in Settings ▸ Limits weren’t recorded.')
+  })
+
   it('asks for a login when the internal scan uses one-off credentials', async () => {
     let scanBody: unknown
     const { user } = renderWorkspace({

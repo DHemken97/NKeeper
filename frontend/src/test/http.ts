@@ -21,6 +21,7 @@ const defaultRoutes: Record<string, Handler> = {
       zipReserveGigabytes: 5,
       bulkScanParallel: 4,
       bulkRdpScanParallel: 2,
+      connectionNetworks: null,
       updatedAtUtc: null,
       ceilingServices: 1000,
       ceilingCredentials: 1000,
