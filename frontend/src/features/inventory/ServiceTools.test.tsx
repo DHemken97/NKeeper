@@ -54,8 +54,8 @@ const ssh = (tools?: string[] | null, port: number | null = null): HostService =
 
 describe('tools in the menu', () => {
   it('offers all of a service’s tools unless told otherwise, as for hosts from before there was a choice', () => {
-    expect(labels(makeHost([ssh()]))).toEqual(['Files', 'Storage', 'Journal', 'SELinux'])
-    expect(labels(makeHost([ssh(null)]))).toEqual(['Files', 'Storage', 'Journal', 'SELinux'])
+    expect(labels(makeHost([ssh()]))).toEqual(['Files', 'Storage', 'Journal', 'SELinux', 'Connection Monitor'])
+    expect(labels(makeHost([ssh(null)]))).toEqual(['Files', 'Storage', 'Journal', 'SELinux', 'Connection Monitor'])
     expect(labels(makeHost([{ protocol: 'Rpc', port: null, label: null }]))).toEqual(['Event Log Viewer'])
   })
 
@@ -121,17 +121,18 @@ describe('tools in the editor', () => {
       ['Storage', true],
       ['Journal', true],
       ['SELinux', true],
+      ['Connection Monitor', true],
     ])
 
     await user.click(tools.getByRole('checkbox', { name: 'Journal' }))
     await user.click(tools.getByRole('checkbox', { name: 'SELinux' }))
 
-    expect(onChange.mock.lastCall?.[0][0].tools).toEqual(['files', 'storage'])
+    expect(onChange.mock.lastCall?.[0][0].tools).toEqual(['files', 'storage', 'connections'])
     expect(tools.getByRole('checkbox', { name: 'Journal' })).not.toBeChecked()
   })
 
   it('goes back to “all” when every one is ticked again, so tools added later start on', async () => {
-    const { onChange, user } = setup([newServiceDraft('Ssh', null, null, null, null, null, ['files', 'storage', 'journal'])])
+    const { onChange, user } = setup([newServiceDraft('Ssh', null, null, null, null, null, ['files', 'storage', 'journal', 'connections'])])
 
     await user.click(screen.getByRole('checkbox', { name: 'SELinux' }))
 
@@ -195,6 +196,7 @@ describe('tools through a save', () => {
     const tools = within(await screen.findByRole('group', { name: 'Tools for service 1' }))
     await user.click(tools.getByRole('checkbox', { name: 'Journal' }))
     await user.click(tools.getByRole('checkbox', { name: 'SELinux' }))
+    await user.click(tools.getByRole('checkbox', { name: 'Connection Monitor' }))
     await user.click(screen.getByRole('button', { name: /^Save/ }))
 
     await waitFor(() => expect(saved).toHaveLength(1))
@@ -206,5 +208,6 @@ describe('tools through a save', () => {
     expect(screen.getByRole('menuitem', { name: /^Files/ })).toBeInTheDocument()
     expect(screen.queryByRole('menuitem', { name: /^Journal/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('menuitem', { name: /^SELinux/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: /^Connection Monitor/ })).not.toBeInTheDocument()
   })
 })

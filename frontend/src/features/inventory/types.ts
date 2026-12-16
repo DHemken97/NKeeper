@@ -96,7 +96,7 @@ export interface HostService {
 }
 
 /** A tool that can be turned on and off for a service. */
-export type ServiceTool = 'files' | 'storage' | 'journal' | 'selinux' | 'eventlog'
+export type ServiceTool = 'files' | 'storage' | 'journal' | 'selinux' | 'connections' | 'eventlog'
 
 /** The tools of each type of service, as the editor offers them. */
 export const SERVICE_TOOLS: Partial<Record<ServiceProtocol, { tool: ServiceTool; label: string }[]>> = {
@@ -105,6 +105,7 @@ export const SERVICE_TOOLS: Partial<Record<ServiceProtocol, { tool: ServiceTool;
     { tool: 'storage', label: 'Storage' },
     { tool: 'journal', label: 'Journal' },
     { tool: 'selinux', label: 'SELinux' },
+    { tool: 'connections', label: 'Connection Monitor' },
   ],
   Rpc: [{ tool: 'eventlog', label: 'Event Log Viewer' }],
 }
