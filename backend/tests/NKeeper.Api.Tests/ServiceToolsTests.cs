@@ -35,7 +35,8 @@ public sealed class ServiceToolsTests(PostgresServerFixture postgres) : IAsyncLi
 
     [Theory]
     [InlineData(ServiceProtocol.Ssh, null, null)]
-    [InlineData(ServiceProtocol.Ssh, "files,storage,journal,selinux", null)] // All of them is "all", so tools added later start on.
+    [InlineData(ServiceProtocol.Ssh, "files,storage,journal,selinux,connections", null)] // All of them is "all", so tools added later start on.
+    [InlineData(ServiceProtocol.Ssh, "files,storage,journal,selinux", "files,storage,journal,selinux")] // Chosen before the connection monitor: it stays off.
     [InlineData(ServiceProtocol.Ssh, "selinux,files", "files,selinux")] // In the tools' order.
     [InlineData(ServiceProtocol.Ssh, "", "")] // None is a choice, unlike null.
     [InlineData(ServiceProtocol.Rpc, "eventlog", null)]

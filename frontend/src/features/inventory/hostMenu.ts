@@ -24,7 +24,7 @@ export const WEB_PROTOCOLS = new Set<ServiceProtocol>(['Http', 'Https', 'Proxmox
 export type IdracMode = 'console' | 'overview' | 'racadm'
 
 /** What a connection opens: an iDRAC's console, status or RACADM, SSH tools, or an RPC service's event logs. */
-export type ConnectMode = IdracMode | 'files' | 'storage' | 'eventlog' | 'journal' | 'selinux'
+export type ConnectMode = IdracMode | 'files' | 'storage' | 'eventlog' | 'journal' | 'selinux' | 'connections'
 
 /**
  * Services that open a tool rather than a plain client session: a KVM host's VM list, and SQL Server.
@@ -321,7 +321,7 @@ function sshToolEntries(host: Host, actions: Pick<HostMenuActions, 'connect' | '
     return []
   }
   // Each tool is offered on the services that have it turned on.
-  const entry = (mode: 'files' | 'storage' | 'journal' | 'selinux', label: string, detail: string): MenuEntry[] => {
+  const entry = (mode: 'files' | 'storage' | 'journal' | 'selinux' | 'connections', label: string, detail: string): MenuEntry[] => {
     const offering = ssh.filter(({ service }) => hasTool(service, mode))
     if (offering.length === 0) {
       return []
@@ -343,6 +343,7 @@ function sshToolEntries(host: Host, actions: Pick<HostMenuActions, 'connect' | '
     ...entry('storage', 'Storage', 'iSCSI · multipath · DRBD'),
     ...entry('journal', 'Journal', 'journalctl'),
     ...entry('selinux', 'SELinux', 'Policies · blocks'),
+    ...entry('connections', 'Connection Monitor', 'ss'),
   ]
 }
 

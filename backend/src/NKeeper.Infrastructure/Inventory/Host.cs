@@ -141,9 +141,9 @@ public sealed class HostService
 /// <summary>The tools that can be turned on and off for each type of service.</summary>
 public static class ServiceTools
 {
-    public const string Files = "files", Storage = "storage", Journal = "journal", Selinux = "selinux", EventLog = "eventlog";
+    public const string Files = "files", Storage = "storage", Journal = "journal", Selinux = "selinux", Connections = "connections", EventLog = "eventlog";
 
-    private static readonly string[] Ssh = [Files, Storage, Journal, Selinux];
+    private static readonly string[] Ssh = [Files, Storage, Journal, Selinux, Connections];
     private static readonly string[] Rpc = [EventLog];
 
     public static IReadOnlyList<string> For(ServiceProtocol? protocol) => protocol switch

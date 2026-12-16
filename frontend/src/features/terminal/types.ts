@@ -4,7 +4,7 @@
  * up (it becomes spice or vmvnc); pvevnc: a Proxmox VM's console; idrac: a server's status and power over
  * Redfish; idracconsole: its iDRAC's HTML5 virtual console (RACADM is an ssh session); storage: a
  * host's iSCSI, multipath and DRBD over SSH; eventlog: a Windows host's event logs over WMI; journal: its
- * systemd journal; selinux: its SELinux policies and denials; mssql: a SQL Server instance (query windows,
+ * systemd journal; selinux: its SELinux policies and denials; connections: its open connections (ss); mssql: a SQL Server instance (query windows,
  * object explorer, blocking manager).
  */
 export type SessionProtocol =
@@ -15,6 +15,7 @@ export type SessionProtocol =
   | 'eventlog'
   | 'journal'
   | 'selinux'
+  | 'connections'
   | 'rdp'
   | 'rpc'
   | 'vnc'
