@@ -8,6 +8,7 @@ import { ApiError } from '../../../lib/api'
 import { toFormErrors } from '../../../lib/formErrors'
 import { connectionsApi, hostsApi } from '../../inventory/api/inventoryApi'
 import { useResource } from '../../inventory/hooks/useResource'
+import { useInventoryLimits } from '../../inventory/limits'
 import type { Host } from '../../inventory/types'
 import {
   boxEdgePoint,
@@ -18,6 +19,7 @@ import {
   layoutMap,
   NODE_HEIGHT,
   NODE_WIDTH,
+  parseNetworks,
   type DependencyEdge,
   type GroupBy,
   type ServiceKind,
@@ -54,6 +56,12 @@ export function DependencyMapReport() {
   const connections = useResource((signal) => connectionsApi.list(signal))
   const [groupBy, setGroupBy] = useState<GroupBy>('subnet')
   const [sinceDays, setSinceDays] = useState(0)
+  // Null follows the networks scans record (Settings ▸ Limits), so connections recorded before they were
+  // set are left out too; typing here changes only this view.
+  const [networksText, setNetworksText] = useState<string | null>(null)
+  const savedNetworks = useInventoryLimits().connectionNetworks ?? ''
+  const shownNetworks = networksText ?? savedNetworks
+  const networks = useMemo(() => parseNetworks(shownNetworks), [shownNetworks])
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set())
   const [showOutside, setShowOutside] = useState(true)
   const [selected, setSelected] = useState<string | null>(null)
@@ -71,8 +79,8 @@ export function DependencyMapReport() {
       return null
     }
     const since = sinceDays > 0 ? new Date(openedAt - sinceDays * 86_400_000) : null
-    return buildDependencyGraph(hosts.data, connections.data, since)
-  }, [hosts.data, connections.data, sinceDays, openedAt])
+    return buildDependencyGraph(hosts.data, connections.data, since, networks.networks)
+  }, [hosts.data, connections.data, sinceDays, openedAt, networks])
 
   const tagNames = useMemo(
     () => [...new Set((hosts.data ?? []).flatMap((h) => h.tags.map((t) => t.name)))].filter((n) => n.toLowerCase() !== 'cluster').sort(),
@@ -187,6 +195,24 @@ export function DependencyMapReport() {
             ))}
           </select>
         </label>
+        <label className={styles.filter}>
+          Networks
+          <input
+            className={`${styles.select} ${styles.networks}`}
+            value={shownNetworks}
+            onChange={(e) => setNetworksText(e.target.value)}
+            placeholder="All, or e.g. 10.0.0.0/8"
+            spellCheck={false}
+            aria-invalid={networks.invalid.length > 0 || undefined}
+            aria-describedby={networks.invalid.length > 0 ? 'networks-invalid' : undefined}
+            title="Show only connections to these networks (CIDR, separated by commas). Starts from the networks scans record, in Settings ▸ Limits."
+          />
+        </label>
+        {networksText !== null && networksText !== savedNetworks ? (
+          <Button size="sm" variant="secondary" onClick={() => setNetworksText(null)}>
+            {savedNetworks ? 'Recorded networks' : 'All networks'}
+          </Button>
+        ) : null}
         <Checkbox label="Addresses not in NKeeper" checked={showOutside} onChange={(e) => setShowOutside(e.target.checked)} />
         <div className={styles.zoom} role="group" aria-label="Zoom">
           <Button size="sm" variant="secondary" onClick={() => setZoom((z) => Math.max(0.25, z / 1.25))} aria-label="Zoom out">
@@ -199,10 +225,16 @@ export function DependencyMapReport() {
         </div>
       </div>
 
+      {networks.invalid.length > 0 ? (
+        <p id="networks-invalid" className={styles.networksInvalid} role="status">
+          Not networks, so ignored: {networks.invalid.join(', ')}. Enter networks in CIDR form, such as 10.0.0.0/8.
+        </p>
+      ) : null}
+
       {graph.edges.length === 0 ? (
         <div className={reportStyles.state}>
           <p className={styles.empty}>
-            No connections recorded{sinceDays > 0 ? ' in that time' : ' yet'}. Run an internal scan of your Linux hosts and VM hosts (Tasks ▸ Scan, or select
+            No connections recorded{sinceDays > 0 ? ' in that time' : networks.networks.length > 0 ? ' to those networks' : ' yet'}. Run an internal scan of your Linux hosts and VM hosts (Tasks ▸ Scan, or select
             several and scan them together): each records the connections the host makes, and on a VM host its VMs’ connections too.
           </p>
         </div>

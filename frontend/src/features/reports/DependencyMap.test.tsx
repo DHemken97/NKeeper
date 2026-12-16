@@ -1,12 +1,24 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { routes } from '../../app/router'
 import { antiforgeryRoute, jsonResponse, mockFetch } from '../../test/http'
 import { AuthProvider } from '../auth/components/AuthProvider'
+import { DEFAULT_LIMITS, setInventoryLimits } from '../inventory/limits'
 import type { Host, HostConnection } from '../inventory/types'
-import { boxEdgePoint, buildDependencyGraph, connectionsCsv, dependentsOf, grouper, layoutMap, NODE_HEIGHT, NODE_WIDTH } from './dependencyMap'
+import {
+  boxEdgePoint,
+  buildDependencyGraph,
+  connectionsCsv,
+  dependentsOf,
+  grouper,
+  inNetworks,
+  layoutMap,
+  NODE_HEIGHT,
+  NODE_WIDTH,
+  parseNetworks,
+} from './dependencyMap'
 
 const user = { id: 'u1', userName: 'bob', email: 'bob@example.com', roles: [], mustChangePassword: false }
 
@@ -99,6 +111,13 @@ describe('dependency graph', () => {
     expect(graph.edges.find((e) => e.serviceKey === 'tcp/5432')!.mutual).toBe(false)
   })
 
+  it('leaves out connections to addresses outside the chosen networks', () => {
+    const graph = buildDependencyGraph(hosts, connections, null, parseNetworks('10.1.2.0/24').networks)
+
+    expect(graph.edges.map((e) => `${e.from} ${e.to} ${e.serviceKey}`)).toEqual(['h:app h:db tcp/5432'])
+    expect(graph.services.map((s) => s.key)).toEqual(['tcp/5432'])
+  })
+
   it('groups by subnet, VM host, cluster or tag', () => {
     const graph = buildDependencyGraph(hosts, connections)
     const groups = (by: Parameters<typeof grouper>[0]) => {
@@ -151,7 +170,33 @@ describe('dependency graph', () => {
   })
 })
 
+describe('networks', () => {
+  it('reads CIDR ranges and single addresses, IPv4 and IPv6, and names what isn’t one', () => {
+    const { networks, invalid } = parseNetworks('10.0.0.0/8, 192.168.1.7\nfd00::/8; 10.0.0.0/33 internet 10.0.0/8 ::1/129')
+
+    expect(networks.map((n) => `${n.bits}/${n.prefix}`)).toEqual(['32/8', '32/32', '128/8'])
+    expect(invalid).toEqual(['10.0.0.0/33', 'internet', '10.0.0/8', '::1/129'])
+    expect(parseNetworks('  ')).toEqual({ networks: [], invalid: [] })
+  })
+
+  it('says whether an address is in one of them, and lets everything through without any', () => {
+    const { networks } = parseNetworks('10.0.0.0/8, 192.168.1.7, fd00::/8, 0.0.0.0/0x')
+
+    expect(inNetworks(networks, '10.250.1.2')).toBe(true)
+    expect(inNetworks(networks, '::ffff:10.0.0.1')).toBe(true)
+    expect(inNetworks(networks, '192.168.1.7')).toBe(true)
+    expect(inNetworks(networks, '192.168.1.8')).toBe(false)
+    expect(inNetworks(networks, 'fd12:3456::1')).toBe(true)
+    expect(inNetworks(networks, '2001:db8::1')).toBe(false)
+    expect(inNetworks(networks, '8.8.8.8')).toBe(false)
+    expect(inNetworks(parseNetworks('0.0.0.0/0').networks, '8.8.8.8')).toBe(true)
+    expect(inNetworks([], '8.8.8.8')).toBe(true)
+  })
+})
+
 describe('dependency map report', () => {
+  afterEach(() => setInventoryLimits(DEFAULT_LIMITS))
+
   function renderMap() {
     mockFetch({
       ...antiforgeryRoute,
@@ -192,6 +237,37 @@ describe('dependency map report', () => {
     expect(within(details).getByText('Depends on (1)')).toBeInTheDocument()
     expect(within(details).getByText('Used by (1)')).toBeInTheDocument()
     expect(within(details).getByText(/2 hosts could be affected, directly or through others: app01, web01/)).toBeInTheDocument()
+  })
+
+  it('shows only connections to the networks typed, and says which entries aren’t networks', async () => {
+    const person = renderMap()
+
+    const field = await screen.findByRole('textbox', { name: 'Networks' })
+    expect(field).toHaveValue('')
+    expect(await screen.findByText(/4 of 4 connections shown/)).toBeInTheDocument()
+
+    await person.type(field, '10.1.2.0/24, internet')
+    expect(screen.getByText(/1 of 1 connections shown/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '10.1.1.53, not in NKeeper' })).not.toBeInTheDocument()
+    expect(screen.getByText(/Not networks, so ignored: internet\./)).toBeInTheDocument()
+
+    await person.click(screen.getByRole('button', { name: 'All networks' }))
+    expect(field).toHaveValue('')
+    expect(screen.getByText(/4 of 4 connections shown/)).toBeInTheDocument()
+  })
+
+  it('starts from the networks scans record, so ones recorded before they were set are left out too', async () => {
+    setInventoryLimits({ ...DEFAULT_LIMITS, connectionNetworks: '10.1.2.0/24' })
+    const person = renderMap()
+
+    const field = await screen.findByRole('textbox', { name: 'Networks' })
+    expect(field).toHaveValue('10.1.2.0/24')
+    expect(await screen.findByText(/1 of 1 connections shown/)).toBeInTheDocument()
+
+    await person.clear(field)
+    expect(screen.getByText(/4 of 4 connections shown/)).toBeInTheDocument()
+    await person.click(screen.getByRole('button', { name: 'Recorded networks' }))
+    expect(field).toHaveValue('10.1.2.0/24')
   })
 
   it('hides addresses that aren’t in NKeeper on request', async () => {
