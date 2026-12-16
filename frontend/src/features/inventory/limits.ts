@@ -14,6 +14,8 @@ export interface InventoryLimits {
   bulkScanParallel: number
   /** Bulk internal scans: hosts scanned over Remote Desktop at the same time, on top of the others. */
   bulkRdpScanParallel: number
+  /** The networks whose connections scans record, e.g. "10.0.0.0/8, 192.168.0.0/16"; null records every connection. */
+  connectionNetworks: string | null
   updatedAtUtc: string | null
   ceilingServices: number
   ceilingCredentials: number
@@ -33,6 +35,7 @@ export const DEFAULT_LIMITS: InventoryLimits = {
   zipReserveGigabytes: 5,
   bulkScanParallel: 4,
   bulkRdpScanParallel: 2,
+  connectionNetworks: null,
   updatedAtUtc: null,
   ceilingServices: 1000,
   ceilingCredentials: 1000,
@@ -48,7 +51,14 @@ export const limitsApi = {
   save: (
     input: Pick<
       InventoryLimits,
-      'maxServicesPerHost' | 'maxCredentialsPerHost' | 'maxTagsPerHost' | 'scanUsersPreselectedUpTo' | 'zipReserveGigabytes' | 'bulkScanParallel' | 'bulkRdpScanParallel'
+      | 'maxServicesPerHost'
+      | 'maxCredentialsPerHost'
+      | 'maxTagsPerHost'
+      | 'scanUsersPreselectedUpTo'
+      | 'zipReserveGigabytes'
+      | 'bulkScanParallel'
+      | 'bulkRdpScanParallel'
+      | 'connectionNetworks'
     >,
   ) =>
     api.put<InventoryLimits>('/api/admin/limits', { body: input }),

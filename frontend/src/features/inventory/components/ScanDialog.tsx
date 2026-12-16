@@ -618,7 +618,8 @@ function ScanResults({ title, host, findings, sshPort, canAddHosts, onClose, onA
 /** What the scan recorded for the dependency map: the outgoing connections it found, and on which hosts. */
 function ConnectionsSummary({ findings }: { findings: ScanFindings }) {
   const connections = findings.connections ?? []
-  if (connections.length === 0) {
+  const outside = findings.connectionsOutsideNetworks ?? 0
+  if (connections.length === 0 && outside === 0) {
     return null
   }
   const own = connections.filter((c) => c.virtualMachineId === null && c.hostId).length
@@ -635,6 +636,9 @@ function ConnectionsSummary({ findings }: { findings: ScanFindings }) {
         {fromGuests.length > 0 ? `, and ${plural(fromGuests.length, 'connection', 'connections')} from ${plural(guestHosts, 'of its VMs', 'of its VMs')}` : ''}.
         {unrecorded.length > 0
           ? ` ${plural(unrecorded.length, 'connection', 'connections')} from ${plural(unrecordedGuests, 'guest', 'guests')} NKeeper doesn’t have (or you can’t change) weren’t recorded.`
+          : ''}
+        {outside > 0
+          ? ` ${plural(outside, 'connection', 'connections')} to addresses outside the networks set in Settings ▸ Limits ${outside === 1 ? 'wasn’t' : 'weren’t'} recorded.`
           : ''}
       </p>
     </section>

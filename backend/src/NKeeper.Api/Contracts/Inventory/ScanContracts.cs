@@ -202,6 +202,12 @@ public sealed record ScanFindings(
     /// </summary>
     public IReadOnlyList<ScannedConnection> Connections { get; init; } = [];
 
+    /// <summary>
+    /// Internal scans of Linux hosts: how many connections were found to addresses outside the networks
+    /// set in Settings ▸ Limits, and so weren't recorded (nor listed in <see cref="Connections"/>).
+    /// </summary>
+    public int ConnectionsOutsideNetworks { get; init; }
+
     /// <summary>Every address on the scanned host's interfaces, for telling its own connections apart.</summary>
     [JsonIgnore]
     public IReadOnlySet<string> OwnAddresses { get; init; } = new HashSet<string>();

@@ -923,6 +923,10 @@ namespace NKeeper.Infrastructure.Migrations
                     b.Property<int>("BulkScanParallel")
                         .HasColumnType("integer");
 
+                    b.Property<string>("ConnectionNetworks")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
                     b.Property<int>("MaxCredentialsPerHost")
                         .HasColumnType("integer");
 
