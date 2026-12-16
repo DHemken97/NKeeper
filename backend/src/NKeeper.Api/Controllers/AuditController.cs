@@ -37,7 +37,7 @@ public sealed record AuditQuery
     [StringLength(200)]
     public string? Q { get; init; }
 
-    /// <summary>"signin", "session", "host", "user", "transfer", "idrac", "storage", "eventlog", "journal", "selinux", "migration", "files", "mssql", "oracle", "ase" or "rs".</summary>
+    /// <summary>"signin", "session", "host", "user", "transfer", "idrac", "storage", "eventlog", "journal", "selinux", "connections", "migration", "files", "mssql", "oracle", "ase" or "rs".</summary>
     [StringLength(32)]
     public string? Category { get; init; }
 
@@ -157,6 +157,7 @@ public sealed class AuditController(NKeeperDbContext db) : ControllerBase
             "eventlog" => "eventlog.",
             "journal" => "journal.",
             "selinux" => "selinux.",
+            "connections" => "connections.",
             "migration" => "migration.",
             "files" => "sftp.",
             "mssql" => "mssql.",

@@ -80,6 +80,7 @@ internal static class ApiServiceCollectionExtensions
             ? new NKeeper.Api.EventLogs.WindowsEventLogReader()
             : new NKeeper.Api.EventLogs.ImpacketEventLogReader());
         services.AddScoped<NKeeper.Api.Journal.JournalFollowSession>();
+        services.AddScoped<NKeeper.Api.Connections.ConnectionMonitorSession>();
         services.AddSingleton<SessionLimiter>();
         services.AddHttpContextAccessor();
         services.AddOptions<NKeeper.Api.Auditing.AuditSettings>()

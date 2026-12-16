@@ -33,6 +33,10 @@ public sealed class RemoteSessionsController(SessionLimiter limiter, IOptions<Co
     public Task<IActionResult> JournalFollow(CancellationToken cancellationToken) =>
         RunAsync((socket, user, token) => Session<NKeeper.Api.Journal.JournalFollowSession>().RunAsync(socket, user, token), cancellationToken);
 
+    [HttpGet("api/connections/monitor")]
+    public Task<IActionResult> ConnectionMonitor(CancellationToken cancellationToken) =>
+        RunAsync((socket, user, token) => Session<NKeeper.Api.Connections.ConnectionMonitorSession>().RunAsync(socket, user, token), cancellationToken);
+
     [HttpGet("api/rdp/session")]
     public Task<IActionResult> Rdp(CancellationToken cancellationToken) =>
         RunAsync((socket, user, token) => Session<DesktopSession>().RunAsync(socket, user, ServiceProtocol.Rdp, token), cancellationToken);
