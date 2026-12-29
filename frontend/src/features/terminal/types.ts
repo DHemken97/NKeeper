@@ -80,7 +80,8 @@ export interface HostKeyMessage {
 /** Control messages from the server (see backend RemoteSessions/SessionProtocol.cs). */
 export type ServerMessage =
   | { type: 'status'; status: 'connecting'; target: string }
-  | { type: 'connected'; target: string }
+  /** uploadId (RDP): where to upload files for this session; absent when the server isn't set up for it. */
+  | { type: 'connected'; target: string; uploadId?: string | null }
   | HostKeyMessage
   | { type: 'error'; code: string; message: string }
   | { type: 'closed'; message: string }

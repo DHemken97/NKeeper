@@ -19,9 +19,15 @@ public sealed class RdpServerFixture : IAsyncLifetime
 {
     public const string UserName = "rdpuser";
     public const string Password = "Rdp-Test-Passw0rd";
+
+    /// <summary>Same password, for the one test that looks at its session's drive.</summary>
+    public const string DriveUserName = "driveuser";
     public const string Address = "127.0.0.1";
     public const string VncPassword = "vnc-pass";
     private const int GuacdPort = 4822;
+
+    /// <summary><see cref="DriveDirectory"/> as guacd sees it, read-only as in every install.</summary>
+    public const string GuacdDrivePath = "/var/lib/nkeeper-rdp";
 
     private IFutureDockerImage? _image;
     private IContainer? _xrdp;
@@ -29,6 +35,16 @@ public sealed class RdpServerFixture : IAsyncLifetime
     private IContainer? _vnc;
 
     public string? UnavailableReason { get; private set; }
+
+    /// <summary>The folder APIs under test share with guacd. Each needs its own subfolder: an API empties its folder when it starts.</summary>
+    public string DriveDirectory { get; } = Path.Combine(Path.GetTempPath(), "nkeeper-tests", $"rdp-{Guid.NewGuid():N}");
+
+    /// <summary>Runs a command on the RDP server as <see cref="DriveUserName"/>, who alone sees that session's drives.</summary>
+    public async Task<(long ExitCode, string Output)> RunAsDriveUserAsync(string command)
+    {
+        var result = await _xrdp!.ExecAsync(["su", DriveUserName, "-c", command]);
+        return (result.ExitCode ?? -1, result.Stdout + result.Stderr);
+    }
 
     /// <summary>The RDP port, identical inside the containers and on the host.</summary>
     public int Port { get; private set; }
@@ -71,10 +87,14 @@ public sealed class RdpServerFixture : IAsyncLifetime
                 .WithPortBinding(Port, Port)
                 .WithPortBinding(VncPort, VncPort)
                 .WithPortBinding(GuacdPort, assignRandomHostPort: true)
+                // FUSE, so sessions can mount redirected drives.
+                .WithPrivileged(true)
                 .Build();
             await _xrdp.StartAsync();
 
+            Directory.CreateDirectory(DriveDirectory);
             _guacd = new ContainerBuilder("guacamole/guacd:1.6.0")
+                .WithBindMount(DriveDirectory, GuacdDrivePath, DotNet.Testcontainers.Configurations.AccessMode.ReadOnly)
                 .WithCreateParameterModifier(parameters =>
                 {
                     parameters.HostConfig ??= new Docker.DotNet.Models.HostConfig();
@@ -155,6 +175,11 @@ public sealed class RdpServerFixture : IAsyncLifetime
         if (_xrdp is not null)
         {
             await _xrdp.DisposeAsync();
+        }
+
+        if (Directory.Exists(DriveDirectory))
+        {
+            Directory.Delete(DriveDirectory, recursive: true);
         }
     }
 }

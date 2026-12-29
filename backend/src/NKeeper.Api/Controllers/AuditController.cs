@@ -159,14 +159,17 @@ public sealed class AuditController(NKeeperDbContext db) : ControllerBase
             "selinux" => "selinux.",
             "connections" => "connections.",
             "migration" => "migration.",
-            "files" => "sftp.",
             "mssql" => "mssql.",
             "oracle" => "oracle.",
             "ase" => "ase.",
             "rs" => "rs.",
             _ => null,
         };
-        if (prefix is not null)
+        if (query.Category == "files")
+        {
+            events = events.Where(e => e.Action.StartsWith("sftp.") || e.Action.StartsWith("rdp."));
+        }
+        else if (prefix is not null)
         {
             events = events.Where(e => e.Action.StartsWith(prefix));
         }

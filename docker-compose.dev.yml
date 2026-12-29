@@ -5,6 +5,9 @@ services:
   guacd:
     ports:
       - "127.0.0.1:${GUACD_DEV_PORT:-4822}:4822"
+    volumes:
+      # The API runs on the host, so files uploaded to RDP sessions are in a folder there (appsettings.Development.json).
+      - ./backend/.rdp-drives:/var/lib/nkeeper-rdp:ro
   postgres:
     ports:
       - "127.0.0.1:${POSTGRES_DEV_PORT:-5432}:5432"

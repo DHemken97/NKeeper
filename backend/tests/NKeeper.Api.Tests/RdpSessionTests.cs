@@ -20,6 +20,9 @@ public sealed class RdpSessionTests(PostgresServerFixture postgres, RdpServerFix
     private NKeeperApiFactory _factory = null!;
     private HttpClient _client = null!;
     private CookieContainer _cookies = null!;
+    private readonly string _driveFolder = Guid.NewGuid().ToString("N")[..12];
+
+    private string DriveDirectory => Path.Combine(rdp.DriveDirectory, _driveFolder);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -32,6 +35,8 @@ public sealed class RdpSessionTests(PostgresServerFixture postgres, RdpServerFix
             {
                 ["Guacd:Host"] = RdpServerFixture.Address,
                 ["Guacd:Port"] = rdp.GuacdHostPort.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["Guacd:DriveDirectory"] = DriveDirectory,
+                ["Guacd:DrivePath"] = $"{RdpServerFixture.GuacdDrivePath}/{_driveFolder}",
             });
         (_client, _cookies) = await SignedInCookies.SignInAsync(_factory, Ct);
     }
@@ -105,6 +110,60 @@ public sealed class RdpSessionTests(PostgresServerFixture postgres, RdpServerFix
 
         await session.DisposeAsync();
         Assert.Equal(before, await ContainerConnections.WaitForAsync(rdp.OpenRdpConnectionsAsync, before, Ct));
+    }
+
+    [Fact]
+    public async Task UploadedFile_IsReadableInTheDesktop_AndDeletedWithTheSession()
+    {
+        var host = await CreateHostAsync(security: "Tls", new { username = RdpServerFixture.DriveUserName, password = RdpServerFixture.Password });
+        var session = await StartAsync(host);
+        await session.ExpectAsync("status", Ct);
+        await session.ExpectAsync("hostKey", Ct);
+        await session.SendJsonAsync(new { type = "hostKeyDecision", trust = true }, Ct);
+        var uploadId = (await session.ExpectAsync("connected", Ct)).GetProperty("uploadId").GetString()!;
+        await session.WaitForInstructionAsync("img", Ct);
+
+        using var uploaded = await UploadAsync(uploadId, "hello.txt", "from the browser");
+        Assert.Equal(HttpStatusCode.OK, uploaded.StatusCode);
+        var body = await uploaded.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal("hello.txt", body.GetProperty("name").GetString());
+        Assert.Equal(@"\\tsclient\NKeeper", body.GetProperty("folder").GetString());
+
+        // Through RDP: guacd's drive, as the signed-in user sees it. xrdp shows its short (DOS) name; Windows shows "NKeeper".
+        const string Drive = "~/thinclient_drives/GUACFS";
+        var read = await rdp.RunAsDriveUserAsync($"cat {Drive}/hello.txt");
+        for (var attempt = 0; read.ExitCode != 0 && attempt < 40; attempt++)
+        {
+            await Task.Delay(500, Ct);
+            read = await rdp.RunAsDriveUserAsync($"cat {Drive}/hello.txt");
+        }
+
+        Assert.Equal((0, "from the browser"), read);
+
+        // Nothing comes back: the remote computer can't put files on it.
+        await rdp.RunAsDriveUserAsync($"echo no > {Drive}/written.txt");
+        Assert.Equal("hello.txt", Path.GetFileName(Assert.Single(Directory.GetFiles(DriveDirectory, "*", SearchOption.AllDirectories))));
+
+        var audit = await _client.GetFromJsonAsync<JsonElement>("/api/audit/events?category=files", Ct);
+        Assert.Contains("rdp.upload", audit.GetRawText(), StringComparison.Ordinal);
+
+        await session.DisposeAsync();
+        for (var attempt = 0; Directory.EnumerateFileSystemEntries(DriveDirectory).Any() && attempt < 40; attempt++)
+        {
+            await Task.Delay(250, Ct);
+        }
+
+        Assert.Empty(Directory.EnumerateFileSystemEntries(DriveDirectory));
+        using var late = await UploadAsync(uploadId, "late.txt", "x");
+        Assert.Equal(HttpStatusCode.NotFound, late.StatusCode);
+    }
+
+    private async Task<HttpResponseMessage> UploadAsync(string uploadId, string name, string content)
+    {
+        using var form = new MultipartFormDataContent { { new StringContent(content), "file", name } };
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/rdp/files/{uploadId}") { Content = form };
+        request.Headers.Add(AuthClientExtensions.AntiforgeryHeader, await _client.GetAntiforgeryTokenAsync(Ct));
+        return await _client.SendAsync(request, Ct);
     }
 
     [Fact]
