@@ -66,6 +66,15 @@ public sealed class GuacdSettings
 
     [Range(1, 65535)]
     public int Port { get; set; } = 4822;
+
+    /// <summary>
+    /// A folder the API and guacd share, for files uploaded to RDP sessions (relative to the content
+    /// root). Empty turns uploads off. guacd should mount it read-only.
+    /// </summary>
+    public string? DriveDirectory { get; set; }
+
+    /// <summary>The same folder as guacd sees it, when its path differs there (guacd in a container).</summary>
+    public string? DrivePath { get; set; }
 }
 
 /// <summary>

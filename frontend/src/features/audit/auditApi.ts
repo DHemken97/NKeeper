@@ -124,6 +124,7 @@ export const ACTION_LABELS: Record<string, string> = {
   'settings.diagnostics_download': 'Diagnostics downloaded',
   'sftp.download': 'File downloaded',
   'sftp.upload': 'File uploaded',
+  'rdp.upload': 'File uploaded (RDP)',
   'sftp.delete': 'File deleted',
   'sftp.mkdir': 'Folder created',
   'sftp.rename': 'File renamed',

@@ -471,7 +471,14 @@ Windows desktops through Apache Guacamole's guacd.
 - **Keyboard:** typing goes to the remote computer while the desktop has focus. **Ctrl+Alt+Del** and **Fullscreen** are in the status bar. In Chromium, full screen also captures Win and Alt+Tab.
 - **Clipboard:** the text clipboard syncs both ways. Reading your clipboard needs browser permission and HTTPS (or `localhost`).
 - **Sound** plays.
-- **Off:** file transfer, drives, printing, microphone and recording.
+- **Upload file** (in the status bar, next to Ctrl+Alt+Del) copies files from your computer to the remote one:
+  - They appear on a temporary drive: **This PC ▸ NKeeper on NKeeper**, or `\\tsclient\NKeeper` in any address bar. Press F5 if the folder was already open. On a Linux server with xrdp, look in `~/thinclient_drives/GUACFS`.
+  - **Copy what you want to keep.** The drive and its files are deleted when the session ends, including when you reconnect.
+  - Up to 2 GB a file and 4 GB a session. A second file with the same name gets a number, e.g. `setup (2).exe`.
+  - The remote computer can only read the drive, so it can't send files back.
+  - The server must allow drive redirection. A group policy can turn it off (*Do not allow drive redirection*), and then the drive doesn't appear.
+  - Every upload is in the audit log, with its name and size.
+- **Off:** downloads from the remote computer, your own drives, printing, microphone and recording.
 - **Requirements:** RDP needs a credential with a username and password; the credential's domain is used as the Windows domain.
 - **My sign-in:** if you signed in to NKeeper with your Active Directory account, RDP services also offer **My sign-in** (`CORP\you`), which logs in to the desktop as you. Your password stays on the NKeeper server. Double-clicking a host with an RDP service and no saved credential uses it too. If you changed your domain password since signing in, sign out of NKeeper and back in.
 - **Security setting** (per RDP service): *Automatic* uses NLA when offered, otherwise TLS. You can also choose *NLA only* or *TLS only*. Insecure legacy RDP security is never used.

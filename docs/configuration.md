@@ -27,6 +27,8 @@ The API reads `appsettings.json`, `appsettings.{Environment}.json`, user secrets
 | `ForwardedHeaders__KnownNetworks__0`, … | empty (any proxy) | CIDR ranges of trusted proxies |
 | `ForwardedHeaders__ForwardLimit` | `1` | Proxy hops to unwind (`2` with another TLS proxy in front of the bundled nginx) |
 | `Guacd__Host` / `Guacd__Port` | `localhost` / `4822` | Where guacd listens (`guacd` in Compose; `127.0.0.1` in native installs) |
+| `Guacd__DriveDirectory` | set by the setup scripts and images; otherwise empty (uploads off) | A folder the API and guacd share, for files uploaded to RDP sessions. The API writes to it and empties it; guacd should have it read-only. |
+| `Guacd__DrivePath` | the same as `Guacd__DriveDirectory` | That folder's path as guacd sees it, when it differs (guacd in a container and the API outside it) |
 | `WebProxy__BaseDomain` | empty = `web.<the name NKeeper is opened with>` | Parent domain of web-session origins (`nkw-<id>.<domain>`). Must have a wildcard DNS record. |
 | `WebProxy__IdleTimeout` | `00:03:00` | A web session ends after this long without requests or a check-in from its open NKeeper tab (sent every minute), i.e. once the browser has gone away |
 | `WebProxy__MaxLifetime` | `12:00:00` | A web session ends this long after it started |

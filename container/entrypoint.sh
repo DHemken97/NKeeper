@@ -108,6 +108,9 @@ mkdir -p "$DATA/diagnostics"
 chown -R nkeeper:nkeeper "$DATA/diagnostics"
 chmod 700 "$DATA/diagnostics"
 
+# --- RDP uploads: guacd (another user) may enter a session's folder and read it, but not list or write
+install -d -m 711 -o nkeeper -g nkeeper "$DATA/rdp-drives"
+
 # --- The API's settings, for nkeeper-api only -----------------------------------------------------
 quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 umask 077
@@ -124,6 +127,7 @@ umask 077
     echo "ForwardedHeaders__Enabled=true"
     echo "Guacd__Host=127.0.0.1"
     echo "Guacd__Port=4822"
+    echo "Guacd__DriveDirectory=$DATA/rdp-drives"
     echo "WebProxy__BaseDomain=$(quote "$web_domain")"
     if $bootstrap; then
         echo "BootstrapAdmin__Enabled=true"

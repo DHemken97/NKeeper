@@ -19,6 +19,9 @@ set -euo pipefail
 
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 GUACD_IMAGE=docker.io/guacamole/guacd:1.6.0
+# Native mode: files uploaded to RDP sessions, and the same folder inside guacd's container.
+RDP_DRIVES=/var/lib/nkeeper/rdp-drives
+GUACD_DRIVES=/var/lib/nkeeper-rdp
 NODE_MAJOR=22
 NATIVE_PREFIX=/opt/nkeeper
 NATIVE_CONFIG=/etc/nkeeper
@@ -667,6 +670,8 @@ native_config() {
     set_env "$env" ForwardedHeaders__Enabled true
     set_env "$env" Guacd__Host 127.0.0.1
     set_env "$env" Guacd__Port 4822
+    set_env "$env" Guacd__DriveDirectory "$RDP_DRIVES"
+    set_env "$env" Guacd__DrivePath "$GUACD_DRIVES"
     set_env "$env" WebProxy__BaseDomain "$web_domain"
     set_env "$env" DOTNET_CLI_TELEMETRY_OPTOUT 1
     set_env "$env" NKEEPER_SERVER_NAMES "\"$names\""
@@ -716,7 +721,7 @@ Restart=always
 RestartSec=5
 KillSignal=SIGINT
 TimeoutStopSec=30
-# /var/lib/nkeeper: the diagnostics file, the one place the API may write (see ProtectSystem).
+# /var/lib/nkeeper: the diagnostics file and RDP uploads, the one place the API may write (see ProtectSystem).
 StateDirectory=nkeeper
 StateDirectoryMode=0700
 # Hardening: the API needs only the network and its own files.
@@ -754,14 +759,19 @@ guacd_check() {
 native_guacd() {
     $no_guacd && { warn "Skipping guacd: RDP and VNC sessions won't work."; return; }
     step "Starting guacd (for RDP and VNC) in a container on 127.0.0.1:4822"
+    # guacd (another user) may enter a session's folder and read it, but not list them; the mount is
+    # read-only, and labelled for containers under SELinux (:z).
+    install -d -m 700 -o nkeeper -g nkeeper /var/lib/nkeeper
+    install -d -m 711 -o nkeeper -g nkeeper "$RDP_DRIVES"
+    local drives="$RDP_DRIVES:$GUACD_DRIVES:ro,z"
     if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
-        if [ "$(docker inspect -f '{{.Config.Image}} {{.State.Running}}' nkeeper-guacd 2>/dev/null)" = "$GUACD_IMAGE true" ]; then
+        if [ "$(docker inspect -f '{{.Config.Image}} {{.State.Running}} {{range .Mounts}}{{.Destination}}{{end}}' nkeeper-guacd 2>/dev/null)" = "$GUACD_IMAGE true $GUACD_DRIVES" ]; then
             ok "guacd already runs in Docker (container nkeeper-guacd)."
             return
         fi
         docker rm -f nkeeper-guacd >/dev/null 2>&1 || true
         docker run -d --name nkeeper-guacd --restart unless-stopped -p 127.0.0.1:4822:4822 \
-            --cap-drop ALL --security-opt no-new-privileges "$GUACD_IMAGE" >/dev/null
+            --cap-drop ALL --security-opt no-new-privileges -v "$drives" "$GUACD_IMAGE" >/dev/null
         guacd_check "Docker (container nkeeper-guacd)" "docker logs --tail 20 nkeeper-guacd"
         return
     fi
@@ -778,7 +788,7 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-ExecStart=$(command -v podman) run --rm --replace --name nkeeper-guacd -p 127.0.0.1:4822:4822 --cap-drop ALL --security-opt no-new-privileges $GUACD_IMAGE
+ExecStart=$(command -v podman) run --rm --replace --name nkeeper-guacd -p 127.0.0.1:4822:4822 --cap-drop ALL --security-opt no-new-privileges -v $drives $GUACD_IMAGE
 ExecStop=$(command -v podman) stop -t 10 nkeeper-guacd
 Restart=always
 RestartSec=5

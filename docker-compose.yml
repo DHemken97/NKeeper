@@ -31,6 +31,9 @@ services:
     restart: unless-stopped
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    volumes:
+      # Files uploaded to RDP sessions, which guacd shows the remote computer as a read-only drive.
+      - rdp-drives:/var/lib/nkeeper-rdp:ro
 
   backend:
     build:
@@ -50,6 +53,7 @@ services:
       Authentication__RequireSecureCookies: ${NKEEPER_REQUIRE_SECURE_COOKIES:-true}
       Guacd__Host: guacd
       Guacd__Port: "4822"
+      Guacd__DriveDirectory: /var/lib/nkeeper-rdp
       Diagnostics__Directory: /var/lib/nkeeper-diagnostics
       # The API is only reachable through the frontend's nginx, so its forwarded headers can be trusted.
       ForwardedHeaders__Enabled: "true"
@@ -61,6 +65,7 @@ services:
       BootstrapAdmin__Password: ${NKEEPER_BOOTSTRAP_ADMIN_PASSWORD:-}
     volumes:
       - diagnostics:/var/lib/nkeeper-diagnostics
+      - rdp-drives:/var/lib/nkeeper-rdp
 
   frontend:
     build:
@@ -88,5 +93,7 @@ volumes:
   postgres-data:
   # Settings ▸ Diagnostics: the file of errors and usage totals.
   diagnostics:
+  # Files uploaded to open RDP sessions; each session's are deleted when it ends.
+  rdp-drives:
   # HTTPS certificate: NKeeper's private CA and server certificate, or your own (custom.crt/.key).
   tls:

@@ -50,6 +50,7 @@ internal sealed partial class DesktopSession(
     SessionTargetResolver resolver,
     TrustedKeyStore trustedKeys,
     IOptions<GuacdSettings> guacd,
+    RdpDrives drives,
     Auditing.AuditLog audit,
     ILogger<DesktopSession> logger)
 {
@@ -64,6 +65,7 @@ internal sealed partial class DesktopSession(
         var started = Stopwatch.StartNew();
         SessionTarget? target = null;
         Auditing.AuditedSession? audited = null;
+        RdpDrive? drive = null;
 
         try
         {
@@ -84,9 +86,17 @@ internal sealed partial class DesktopSession(
                 name, user.Id, target.HostId, target.Address, target.Port, target.CredentialSource);
             await socket.SendJsonAsync(new { type = "status", status = "connecting", target = target.Display }, cancellationToken);
 
-            var values = protocol == ServiceProtocol.Rdp
-                ? RdpValues(target, await VerifyCertificateAsync(socket, target, user.Id, cancellationToken), start)
-                : VncValues(target);
+            Dictionary<string, string> values;
+            if (protocol == ServiceProtocol.Rdp)
+            {
+                var identity = await VerifyCertificateAsync(socket, target, user.Id, cancellationToken);
+                drive = drives.Open(user.Id, target.HostId);
+                values = RdpValues(target, identity, start, drive);
+            }
+            else
+            {
+                values = VncValues(target);
+            }
 
             await using var connection = await GuacdConnection.OpenAsync(guacd.Value.Host, guacd.Value.Port, cancellationToken);
             var client = new GuacdClientInfo(
@@ -98,7 +108,7 @@ internal sealed partial class DesktopSession(
                 start.Timezone is { } tz && TimezonePattern().IsMatch(tz) ? tz : null);
             var ready = await connection.HandshakeAsync(protocol == ServiceProtocol.Rdp ? "rdp" : "vnc", client, values, cancellationToken);
 
-            await socket.SendJsonAsync(new { type = "connected", target = target.Display }, cancellationToken);
+            await socket.SendJsonAsync(new { type = "connected", target = target.Display, uploadId = drive?.Id }, cancellationToken);
             await socket.SendAsync(Encoding.UTF8.GetBytes(ready.Raw), WebSocketMessageType.Text, cancellationToken);
             logger.LogInformation("{Protocol} session connected for user {UserId} to host {HostId}", name, user.Id, target.HostId);
             await audited.ConnectedAsync(target.Display);
@@ -116,16 +126,19 @@ internal sealed partial class DesktopSession(
         }
         finally
         {
+            // guacd's connection is closed by now, so nothing reads the drive any more.
+            await (drive?.DisposeAsync() ?? ValueTask.CompletedTask);
             await (audited?.EndAsync() ?? Task.CompletedTask);
             logger.LogInformation("{Protocol} session ended for user {UserId} (host {HostId}) after {Duration}", name, user.Id, target?.HostId, started.Elapsed);
         }
     }
 
     /// <summary>
-    /// guacd's RDP parameters. Everything not listed stays off: no drive, printer, SFTP,
-    /// microphone, recording, gateway or Wake-on-LAN, and certificates are never ignored.
+    /// guacd's RDP parameters. Everything not listed stays off: no printer, SFTP, microphone,
+    /// recording, gateway or Wake-on-LAN, and certificates are never ignored. The drive holds what
+    /// the user uploads through NKeeper; guacd's own uploads and downloads stay off.
     /// </summary>
-    private static Dictionary<string, string> RdpValues(SessionTarget target, RdpServerIdentity identity, DesktopStartMessage start) => new()
+    private static Dictionary<string, string> RdpValues(SessionTarget target, RdpServerIdentity identity, DesktopStartMessage start, RdpDrive? drive) => new()
     {
         ["hostname"] = target.Address,
         ["port"] = GuacdConnection.Invariant(target.Port),
@@ -141,6 +154,9 @@ internal sealed partial class DesktopSession(
         ["resize-method"] = "display-update",
         ["client-name"] = "NKeeper",
         ["enable-font-smoothing"] = "true",
+        ["enable-drive"] = drive is null ? string.Empty : "true",
+        ["drive-name"] = drive is null ? string.Empty : RdpDrives.Name,
+        ["drive-path"] = drive?.GuacdPath ?? string.Empty,
         ["disable-download"] = "true",
         ["disable-upload"] = "true",
         ["timezone"] = start.Timezone is { } tz && TimezonePattern().IsMatch(tz) ? tz : string.Empty,

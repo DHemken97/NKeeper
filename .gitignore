@@ -44,6 +44,8 @@ Thumbs.db
 !.vscode/extensions.json
 
 # --- Docker ---
+/backend/.rdp-drives/*
+!/backend/.rdp-drives/.gitkeep
 docker-compose.override.yml
 
 # --- Setup scripts ---
