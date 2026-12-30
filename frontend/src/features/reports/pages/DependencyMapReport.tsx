@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { Alert } from '../../../components/ui/Alert'
 import { Button } from '../../../components/ui/Button'
 import { Checkbox } from '../../../components/ui/Checkbox'
+import { ContextMenu } from '../../../components/ui/ContextMenu'
 import { Spinner } from '../../../components/ui/Spinner'
 import { ApiError } from '../../../lib/api'
 import { toFormErrors } from '../../../lib/formErrors'
@@ -25,6 +26,7 @@ import {
   type ServiceKind,
 } from '../dependencyMap'
 import { downloadCsv } from '../download'
+import { namedExclusions, readExcluded, storeExcluded } from '../excludedNodes'
 import styles from './DependencyMap.module.css'
 import reportStyles from './Reports.module.css'
 
@@ -49,7 +51,8 @@ function usesLightScheme(): boolean {
 /**
  * Reports ▸ Dependency map: what connects to what, from the outgoing connections internal scans recorded.
  * Hosts are boxes, grouped by subnet, VM host, cluster or a tag; arrows go from the client to the
- * service it uses, one color per service. Each service has a checkbox to show or hide its arrows.
+ * service it uses, one color per service. Each service has a checkbox to show or hide its arrows, and
+ * right-clicking a box leaves it out of the map (e.g. a monitoring server that connects to everything).
  */
 export function DependencyMapReport() {
   const hosts = useResource((signal) => hostsApi.list(signal))
@@ -64,6 +67,8 @@ export function DependencyMapReport() {
   const networks = useMemo(() => parseNetworks(shownNetworks), [shownNetworks])
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set())
   const [showOutside, setShowOutside] = useState(true)
+  const [excluded, setExcluded] = useState<readonly string[]>(readExcluded)
+  const [menu, setMenu] = useState<{ id: string; label: string; x: number; y: number } | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const [hovered, setHovered] = useState<string | null>(null)
   const [zoom, setZoom] = useState(1)
@@ -79,8 +84,8 @@ export function DependencyMapReport() {
       return null
     }
     const since = sinceDays > 0 ? new Date(openedAt - sinceDays * 86_400_000) : null
-    return buildDependencyGraph(hosts.data, connections.data, since, networks.networks)
-  }, [hosts.data, connections.data, sinceDays, openedAt, networks])
+    return buildDependencyGraph(hosts.data, connections.data, since, networks.networks, new Set(excluded))
+  }, [hosts.data, connections.data, sinceDays, openedAt, networks, excluded])
 
   const tagNames = useMemo(
     () => [...new Set((hosts.data ?? []).flatMap((h) => h.tags.map((t) => t.name)))].filter((n) => n.toLowerCase() !== 'cluster').sort(),
@@ -121,6 +126,9 @@ export function DependencyMapReport() {
   const servicesByKey = new Map(graph.services.map((s) => [s.key, s]))
   const focus = hovered ?? selected
   const selectedNode = selected ? view.layout.nodes.get(selected) ?? graph.nodes.get(selected) : undefined
+  const exclusions = namedExclusions(excluded, hosts.data)
+  const networksChanged = networksText !== null && networksText !== savedNetworks
+  const filtered = sinceDays > 0 || networksChanged || !showOutside || hidden.size > 0 || exclusions.length > 0
   const knownHosts = [...view.layout.nodes.values()].filter((n) => n.hostId).length
 
   const reload = () => {
@@ -138,6 +146,26 @@ export function DependencyMapReport() {
       }
       return next
     })
+  }
+
+  function changeExcluded(ids: readonly string[]) {
+    setExcluded(ids)
+    storeExcluded(ids)
+  }
+
+  function exclude(id: string) {
+    changeExcluded([...excluded.filter((e) => e !== id), id])
+    // Its box is gone, so nothing would ever say the pointer left it: the rest of the map would stay faded.
+    setSelected(null)
+    setHovered(null)
+  }
+
+  function clearFilters() {
+    setSinceDays(0)
+    setNetworksText(null)
+    setShowOutside(true)
+    setHidden(new Set())
+    changeExcluded([])
   }
 
   async function forget(host: Host) {
@@ -208,12 +236,21 @@ export function DependencyMapReport() {
             title="Show only connections to these networks (CIDR, separated by commas). Starts from the networks scans record, in Settings ▸ Limits."
           />
         </label>
-        {networksText !== null && networksText !== savedNetworks ? (
+        {networksChanged ? (
           <Button size="sm" variant="secondary" onClick={() => setNetworksText(null)}>
             {savedNetworks ? 'Recorded networks' : 'All networks'}
           </Button>
         ) : null}
         <Checkbox label="Addresses not in NKeeper" checked={showOutside} onChange={(e) => setShowOutside(e.target.checked)} />
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={clearFilters}
+          disabled={!filtered}
+          title="Show everything again: any time, the usual networks, every service, and the hosts you excluded"
+        >
+          Clear all filters
+        </Button>
         <div className={styles.zoom} role="group" aria-label="Zoom">
           <Button size="sm" variant="secondary" onClick={() => setZoom((z) => Math.max(0.25, z / 1.25))} aria-label="Zoom out">
             −
@@ -225,6 +262,31 @@ export function DependencyMapReport() {
         </div>
       </div>
 
+      {exclusions.length > 0 ? (
+        <div className={styles.excluded} role="group" aria-label="Excluded from the map">
+          <span className={styles.muted}>Excluded</span>
+          <ul className={styles.chips}>
+            {exclusions.map((e) => (
+              <li key={e.id} className={styles.chip}>
+                {e.label}
+                <button
+                  type="button"
+                  className={styles.chipRemove}
+                  onClick={() => changeExcluded(excluded.filter((id) => id !== e.id))}
+                  aria-label={`Show ${e.label} again`}
+                  title="Show it again"
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
+          <Button size="sm" variant="secondary" onClick={() => changeExcluded([])}>
+            Clear excluded
+          </Button>
+        </div>
+      ) : null}
+
       {networks.invalid.length > 0 ? (
         <p id="networks-invalid" className={styles.networksInvalid} role="status">
           Not networks, so ignored: {networks.invalid.join(', ')}. Enter networks in CIDR form, such as 10.0.0.0/8.
@@ -233,10 +295,14 @@ export function DependencyMapReport() {
 
       {graph.edges.length === 0 ? (
         <div className={reportStyles.state}>
-          <p className={styles.empty}>
-            No connections recorded{sinceDays > 0 ? ' in that time' : networks.networks.length > 0 ? ' to those networks' : ' yet'}. Run an internal scan of your Linux hosts and VM hosts (Tasks ▸ Scan, or select
-            several and scan them together): each records the connections the host makes, and on a VM host its VMs’ connections too.
-          </p>
+          {exclusions.length > 0 ? (
+            <p className={styles.empty}>Nothing left to show without the excluded hosts and the other filters. Clear all filters to see every connection.</p>
+          ) : (
+            <p className={styles.empty}>
+              No connections recorded{sinceDays > 0 ? ' in that time' : networks.networks.length > 0 ? ' to those networks' : ' yet'}. Run an internal scan of your Linux hosts and VM hosts (Tasks ▸ Scan, or select
+              several and scan them together): each records the connections the host makes, and on a VM host its VMs’ connections too.
+            </p>
+          )}
         </div>
       ) : (
         <div className={styles.body}>
@@ -248,6 +314,7 @@ export function DependencyMapReport() {
             colorOf={(e) => colorOf(servicesByKey.get(e.serviceKey))}
             onSelect={setSelected}
             onHover={setHovered}
+            onMenu={(node, x, y) => setMenu({ id: node.id, label: node.label, x, y })}
             onResize={setRowWidth}
           />
           <aside className={styles.side} aria-label="Services and details">
@@ -260,6 +327,7 @@ export function DependencyMapReport() {
                 colorOf={(e) => colorOf(servicesByKey.get(e.serviceKey))}
                 forgetError={forgetError}
                 onForget={forget}
+                onExclude={() => exclude(selectedNode.id)}
                 onClose={() => setSelected(null)}
               />
             ) : null}
@@ -324,6 +392,19 @@ export function DependencyMapReport() {
           </div>
         </details>
       ) : null}
+
+      {menu ? (
+        <ContextMenu
+          label={`Actions for ${menu.label}`}
+          entries={[
+            { kind: 'item', label: 'Show details', onSelect: () => setSelected(menu.id) },
+            { kind: 'item', label: 'Exclude from the map', onSelect: () => exclude(menu.id) },
+          ]}
+          x={menu.x}
+          y={menu.y}
+          onClose={() => setMenu(null)}
+        />
+      ) : null}
     </>
   )
 }
@@ -337,12 +418,14 @@ interface MapCanvasProps {
   colorOf: (edge: DependencyEdge) => string
   onSelect: (id: string | null) => void
   onHover: (id: string | null) => void
+  /** A box was right-clicked (or the keyboard's menu key pressed on it), at these viewport coordinates. */
+  onMenu: (node: { id: string; label: string }, x: number, y: number) => void
   /** The width the map has, less its margins. */
   onResize: (width: number) => void
 }
 
 /** The map: group boxes, arrows and host boxes, in a scrollable area that can be dragged to pan. */
-function MapCanvas({ view, zoom, focus, selected, colorOf, onSelect, onHover, onResize }: MapCanvasProps) {
+function MapCanvas({ view, zoom, focus, selected, colorOf, onSelect, onHover, onMenu, onResize }: MapCanvasProps) {
   const scroller = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const el = scroller.current
@@ -484,6 +567,13 @@ function MapCanvas({ view, zoom, focus, selected, colorOf, onSelect, onHover, on
                   onSelect(selected === n.id ? null : n.id)
                 }
               }}
+              onContextMenu={(event) => {
+                event.preventDefault()
+                // From the keyboard there may be no pointer position: open it at the box.
+                const box = event.currentTarget.getBoundingClientRect()
+                const pointer = event.clientX !== 0 || event.clientY !== 0
+                onMenu(n, pointer ? event.clientX : box.left, pointer ? event.clientY : box.bottom)
+              }}
               onPointerEnter={() => onHover(n.id)}
               onPointerLeave={() => onHover(null)}
               onFocus={() => onHover(n.id)}
@@ -525,11 +615,12 @@ interface DetailsProps {
   colorOf: (edge: DependencyEdge) => string
   forgetError: string | null
   onForget: (host: Host) => void
+  onExclude: () => void
   onClose: () => void
 }
 
 /** The selected host: what it depends on, what depends on it, and what a failure could reach. */
-function Details({ nodeId, graphEdges, nodes, host, colorOf, forgetError, onForget, onClose }: DetailsProps) {
+function Details({ nodeId, graphEdges, nodes, host, colorOf, forgetError, onForget, onExclude, onClose }: DetailsProps) {
   const node = nodes.get(nodeId)!
   const outgoing = graphEdges.filter((e) => e.from === nodeId)
   const incoming = graphEdges.filter((e) => e.to === nodeId)
@@ -562,6 +653,9 @@ function Details({ nodeId, graphEdges, nodes, host, colorOf, forgetError, onForg
           {affected.size <= 8 ? `: ${[...affected].map(name).sort().join(', ')}` : ''}.
         </p>
       ) : null}
+      <Button size="sm" variant="secondary" onClick={onExclude}>
+        Exclude from the map
+      </Button>
       {host?.canManage ? (
         <>
           <Button size="sm" variant="secondary" onClick={() => onForget(host)}>
