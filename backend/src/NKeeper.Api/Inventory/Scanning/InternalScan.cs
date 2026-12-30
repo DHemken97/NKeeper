@@ -19,7 +19,10 @@ namespace NKeeper.Api.Inventory.Scanning;
 internal static class InternalScan
 {
     private const string End = "end";
-    private static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(70);
+
+    /// <summary>How long the script may run on the host, which ends it there; less than <see cref="CommandTimeout"/>.</summary>
+    private const int ScriptSeconds = 60;
 
     /// <summary>
     /// Each section starts with a "@@name" line. Every command is a local query: `ip route show`
@@ -114,6 +117,14 @@ internal static class InternalScan
         s end
         """;
 
+    /// <summary>
+    /// Runs the script with sh whatever the login shell is (bash, zsh, fish...), and ends it on the host
+    /// itself, with everything it started, before NKeeper stops waiting: a command that hangs there
+    /// (e.g. virsh) isn't left running. Systems without <c>timeout</c> (macOS) run it as it is.
+    /// </summary>
+    private static readonly string Command =
+        $"sh -c 'timeout -k 1 5 true 2>/dev/null && exec timeout -k 5 {ScriptSeconds} sh -c \"$1\"; exec sh -c \"$1\"' sh {SshScript.Quote(Script)}";
+
     private static readonly string[] NoLoginShells = ["nologin", "false", "sync", "shutdown", "halt"];
 
     /// <param name="reachedAt">The address NKeeper reached the host on (Windows' network adapters are matched to it).</param>
@@ -144,14 +155,19 @@ internal static class InternalScan
             return await WindowsSshScan.RunAsync(client, reachedAt, shell, cancellationToken);
         }
 
-        // Run with sh whatever the login shell is (bash, zsh, fish...).
-        using var command = await HostCommand.CreateAsync(client, $"sh -c '{Script.Replace("'", "'\\''", StringComparison.Ordinal)}'", cancellationToken);
+        using var command = await HostCommand.CreateAsync(client, Command, cancellationToken);
         command.CommandTimeout = CommandTimeout;
         try
         {
             await command.ExecuteAsync(cancellationToken);
         }
         catch (SshOperationTimeoutException)
+        {
+            throw new SessionException(SessionErrorCodes.Timeout, "The host didn't finish the scan in time.");
+        }
+
+        // What timeout exits with when it had to end the script (124), or kill it (137).
+        if (command.ExitStatus is 124 or 137)
         {
             throw new SessionException(SessionErrorCodes.Timeout, "The host didn't finish the scan in time.");
         }
