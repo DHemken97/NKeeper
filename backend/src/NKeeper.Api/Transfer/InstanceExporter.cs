@@ -97,7 +97,8 @@ internal sealed class InstanceExporter(NKeeperDbContext db, CredentialProtector 
                 [.. h.TrustedKeys.Select(k => new BundleTrustedKey(k.Id, k.Protocol, k.Port, k.Algorithm, k.Fingerprint, k.TrustedAtUtc, k.TrustedByUserId))],
                 h.JumpHostId,
                 h.JumpCredentialId,
-                h.ZabbixHostId))],
+                h.ZabbixHostId,
+                h.Interfaces))],
             email is null
                 ? null
                 : new BundleEmail(

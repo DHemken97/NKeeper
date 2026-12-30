@@ -2,7 +2,7 @@ import { effectiveTags } from './inheritance'
 import { formatAccount, PROTOCOL_INFO, type Host } from './types'
 
 /** A host field a search term can be limited to, e.g. `hostname:web` or `ip:10.0.1.`. */
-export type SearchField = 'name' | 'hostname' | 'ip' | 'mac' | 'description' | 'serial' | 'tag' | 'service' | 'port' | 'login'
+export type SearchField = 'name' | 'hostname' | 'ip' | 'mac' | 'description' | 'serial' | 'tag' | 'service' | 'port' | 'login' | 'network' | 'vlan'
 
 export type SearchTerm =
   | { kind: 'text'; text: string }
@@ -26,6 +26,8 @@ const FIELDS: Record<string, SearchField> = {
   login: 'login',
   user: 'login',
   username: 'login',
+  network: 'network',
+  vlan: 'vlan',
 }
 
 // name:"quoted value" | name:value | "quoted text" | word
@@ -36,6 +38,7 @@ const TOKEN = /([^\s:"]+):"([^"]*)"?|([^\s:"]+):(\S*)|"([^"]*)"?|(\S+)/g
  * - `sql prod` / `-kvma` — free text, matched against names, addresses, descriptions, tags, services and accounts
  * - `hostname:-kvma` / `ip:10.0.1.` / `tag:ofs` — the text in that field only (see {@link FIELDS});
  *   repeat a field to require each, e.g. `tag:ofs tag:kvm`
+ * - `network:office` / `vlan:20` — a network interface's network name or VLAN (or a tag of that name)
  * - `env:production` / `site:"Datacenter A"` — any other name: a tag with that name whose value contains the text
  * - `env:` / `hostname:` — any host that has an `env` tag, or a hostname
  *
@@ -63,6 +66,12 @@ export function parseSearch(query: string): SearchTerm[] {
 /** A service's port: its own, else its protocol's usual one (an SSH service with no port is on 22). */
 const servicePort = (s: Host['services'][number]) => (s.port ?? PROTOCOL_INFO[s.protocol].defaultPort)?.toString()
 
+/** The addresses of a host's network interfaces, and the ones they're reached on through NAT. */
+const interfaceAddresses = (host: Host) => (host.interfaces ?? []).flatMap((i) => i.addresses.flatMap((a) => [a.address, a.natAddress]))
+
+/** The host's (or inherited) tags of that name: `network:` and `vlan:` find those too. */
+const tagsNamed = (host: Host, name: string) => effectiveTags(host).filter((t) => t.name.toLowerCase() === name).map((t) => t.value ?? t.name)
+
 /** The values a field term is matched against. */
 function fieldValues(host: Host, field: SearchField): (string | null | undefined)[] {
   switch (field) {
@@ -71,9 +80,9 @@ function fieldValues(host: Host, field: SearchField): (string | null | undefined
     case 'hostname':
       return [host.hostname]
     case 'ip':
-      return [host.ipAddress]
+      return [host.ipAddress, ...interfaceAddresses(host)]
     case 'mac':
-      return [host.macAddress]
+      return [host.macAddress, ...(host.interfaces ?? []).map((i) => i.macAddress)]
     case 'description':
       return [host.description]
     case 'serial':
@@ -87,6 +96,10 @@ function fieldValues(host: Host, field: SearchField): (string | null | undefined
       return host.services.map(servicePort)
     case 'login':
       return host.credentials.flatMap((c) => [c.label, formatAccount(c)])
+    case 'network':
+      return [...(host.interfaces ?? []).map((i) => i.networkName), ...tagsNamed(host, 'network')]
+    case 'vlan':
+      return [...(host.interfaces ?? []).map((i) => i.vlanId?.toString()), ...tagsNamed(host, 'vlan')]
   }
 }
 
@@ -103,6 +116,10 @@ function matchesField(host: Host, field: SearchField, text: string): boolean {
     // A port is a number: port:22 isn't 2222.
     return values.includes(text)
   }
+  if (field === 'vlan' && /^\d+$/.test(text)) {
+    // Likewise vlan:2 isn't 20, but it does find a tag like “VLAN 2”.
+    return values.some((v) => v.split(/\D+/).includes(text))
+  }
   if (field === 'mac' && macDigits(text) !== '') {
     return values.some((v) => macDigits(v).includes(macDigits(text)))
   }
@@ -115,6 +132,8 @@ function searchableText(host: Host): string {
     host.hostname,
     host.ipAddress,
     host.macAddress,
+    ...interfaceAddresses(host),
+    ...(host.interfaces ?? []).flatMap((i) => [i.macAddress, i.networkName]),
     host.description,
     ...effectiveTags(host).flatMap((t) => [t.name, t.value]),
     ...host.services.flatMap((s) => [PROTOCOL_INFO[s.protocol].label, s.label, s.port?.toString(), s.address, s.instance]),

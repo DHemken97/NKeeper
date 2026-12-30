@@ -73,6 +73,9 @@ public sealed class Host
 
     public List<HostTag> Tags { get; set; } = [];
 
+    /// <summary>Its network interfaces, in the order entered (or found).</summary>
+    public IReadOnlyList<HostInterface> Interfaces { get; set; } = [];
+
     public List<HostCredential> Credentials { get; set; } = [];
 
     /// <summary>SSH host keys and RDP certificates the users trusted (trust on first use). Cleared when the address changes.</summary>

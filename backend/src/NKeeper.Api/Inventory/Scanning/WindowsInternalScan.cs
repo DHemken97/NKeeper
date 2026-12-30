@@ -73,7 +73,22 @@ internal static class WindowsInternalScan
         var hostname = Text(system, "DNSHostName") ?? Text(system, "Name");
         var osName = os is null ? null : $"{Text(os, "Caption")} {Text(os, "Version")}".Trim();
 
-        var (ip, mac) = FindAddress(cimv2, target.Address, notes);
+        var netAdapters = new List<NetAdapter>();
+        try
+        {
+            // The adapters' own names and VLANs; also Windows 8 / Server 2012 or later.
+            foreach (var adapter in Select(Connect(target.Address, @"root\StandardCimv2", options), "SELECT InterfaceIndex, Name, VlanID FROM MSFT_NetAdapter"))
+            {
+                netAdapters.Add(new NetAdapter(Whole(adapter["InterfaceIndex"]), Text(adapter, "Name"), Whole(adapter["VlanID"])));
+            }
+        }
+        catch (Exception ex) when (ex is ManagementException or UnauthorizedAccessException or COMException)
+        {
+            netAdapters.Clear(); // Their descriptions do.
+        }
+
+        var adapters = Adapters(cimv2);
+        var (ip, mac) = WmiMapping.FindAddress([.. adapters.Select(a => (a.Ips, a.Mac))], target.Address, notes);
 
         var ports = new SortedSet<int>();
         try
@@ -119,7 +134,10 @@ internal static class WindowsInternalScan
             hostname, ip, mac, osName, SqlServerInstances.Apply(ports.Select(ScanPorts.Describe), sqlInstances, notes), false, users, notes, virtualization, [], [],
             WmiMapping.Cpus(system?["NumberOfLogicalProcessors"] is uint cpus ? cpus : null),
             WmiMapping.MemoryMiB(modules, system?["TotalPhysicalMemory"] is ulong total ? total : null),
-            WmiMapping.Serial(Text(bios, "SerialNumber"), virtualization));
+            WmiMapping.Serial(Text(bios, "SerialNumber"), virtualization))
+        {
+            Interfaces = HostInterfaces.ToResponse(ScannedInterfaces.OnWindows(adapters, netAdapters, target.Address)),
+        };
     }
 
     private const uint LocalMachine = 0x80000002;
@@ -195,12 +213,12 @@ internal static class WindowsInternalScan
         return [.. searcher.Get().Cast<ManagementObject>()];
     }
 
-    private static (string? Ip, string? Mac) FindAddress(ManagementScope scope, string reachedAt, List<string> notes) =>
-        WmiMapping.FindAddress(
-            [.. Select(scope, "SELECT IPAddress, MACAddress FROM Win32_NetworkAdapterConfiguration WHERE IPEnabled = TRUE")
-                .Select(a => (Ips: a["IPAddress"] as string[] ?? [], Mac: Text(a, "MACAddress")))],
-            reachedAt,
-            notes);
+    private static List<WindowsAdapter> Adapters(ManagementScope scope) =>
+        [.. Select(scope, "SELECT InterfaceIndex, IPAddress, IPSubnet, MACAddress, Description FROM Win32_NetworkAdapterConfiguration WHERE IPEnabled = TRUE")
+            .Select(a => new WindowsAdapter(
+                Whole(a["InterfaceIndex"]), a["IPAddress"] as string[] ?? [], a["IPSubnet"] as string[] ?? [], Text(a, "MACAddress"), Text(a, "Description")))];
+
+    private static int? Whole(object? value) => value is uint or ushort ? Convert.ToInt32(value, System.Globalization.CultureInfo.InvariantCulture) : null;
 
     private static string? Virtualization(ManagementObject? system) => WmiMapping.Virtualization(Text(system, "Manufacturer"), Text(system, "Model"));
     private static string? Text(ManagementBaseObject? item, string property) =>

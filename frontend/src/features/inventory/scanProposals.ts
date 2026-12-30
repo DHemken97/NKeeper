@@ -1,3 +1,4 @@
+import { interfaceProposals } from './interfaces'
 import { newCredentialDraft, newServiceDraft, newTagDraft, type HostDraft } from './drafts'
 import { DEFAULT_LIMITS } from './limits'
 import { formatMemory, PROTOCOL_INFO, type Host, type HostService, type ScanFindings, type ScannedPort, type ServiceProtocol } from './types'
@@ -11,7 +12,7 @@ export const CLUSTER_TAG = 'cluster'
 /** A change a scan suggests. Applying it edits the host's draft; nothing is saved until the user applies. */
 export interface ScanProposal {
   key: string
-  group: 'Host' | 'Services' | 'Logins'
+  group: 'Host' | 'Network' | 'Services' | 'Logins'
   label: string
   detail: string
   /** Proposals that fill gaps start checked; ones that replace a value start unchecked. */
@@ -68,7 +69,9 @@ export function scanProposals(
     })
   }
 
-  if (findings.ipAddress && findings.ipAddress !== host.ipAddress) {
+  // Behind NAT the host's own address isn't the one that reaches it: that belongs to its interface.
+  const behindNat = !!host.ipAddress && (findings.interfaces ?? []).some((i) => i.addresses.some((a) => a.natAddress === host.ipAddress))
+  if (findings.ipAddress && findings.ipAddress !== host.ipAddress && !behindNat) {
     const ip = findings.ipAddress
     proposals.push({
       key: 'ip',
@@ -169,6 +172,8 @@ export function scanProposals(
       },
     })
   }
+
+  proposals.push(...interfaceProposals(host, findings.interfaces ?? []))
 
   const services = findings.ports.filter((p): p is ScannedPort & { protocol: ServiceProtocol } => p.protocol !== null)
   if (findings.isKvmHost && sshPort !== null) {

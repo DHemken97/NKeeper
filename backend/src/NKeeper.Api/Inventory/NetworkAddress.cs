@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Text.RegularExpressions;
@@ -27,6 +28,32 @@ internal static partial class NetworkAddress
         }
 
         normalized = address.ToString();
+        return true;
+    }
+
+    /// <summary>An address as an interface has it, with or without its prefix length: "10.0.0.5" or "10.0.0.5/24".</summary>
+    public static bool TryNormalizeInterfaceAddress(string value, out string normalized)
+    {
+        normalized = string.Empty;
+        var parts = value.Trim().Split('/');
+        if (parts.Length > 2 || !TryNormalizeIp(parts[0], out var ip))
+        {
+            return false;
+        }
+
+        if (parts.Length == 1)
+        {
+            normalized = ip;
+            return true;
+        }
+
+        var longest = ip.Contains(':', StringComparison.Ordinal) ? 128 : 32;
+        if (!int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var prefix) || prefix < 1 || prefix > longest)
+        {
+            return false;
+        }
+
+        normalized = string.Create(CultureInfo.InvariantCulture, $"{ip}/{prefix}");
         return true;
     }
 

@@ -1,4 +1,5 @@
 using NKeeper.Api.Contracts.Inventory;
+using NKeeper.Infrastructure.Inventory;
 
 namespace NKeeper.Api.Inventory.Scanning;
 
@@ -20,7 +21,8 @@ internal static class GuestMatcher
         bool CanManage,
         int? CpuCores = null,
         int? MemoryMiB = null,
-        string? IpAddress = null);
+        string? IpAddress = null,
+        IReadOnlyList<HostInterface>? Interfaces = null);
 
     /// <summary>
     /// A guest is the host with its stored VM identity, else the one with one of its MAC addresses,
@@ -79,14 +81,18 @@ internal static class GuestMatcher
             {
                 var linkChanges = !host.IsVirtualMachine || host.HypervisorId != node.Id || host.VirtualMachineId != guest.VirtualMachineId;
                 var resourcesChange = (guest.CpuCores is { } cpus && cpus != host.CpuCores) || (guest.MemoryMiB is { } memory && memory != host.MemoryMiB);
+                var own = host.Interfaces ?? [];
+                var interfacesChange = guest.Interfaces.Count > 0
+                    && !HostInterfaces.Same(own, HostInterfaces.WithHypervisors(own, HostInterfaces.FromResponse(guest.Interfaces)));
                 matched.Add(result with
                 {
-                    LinkProposed = linkChanges || resourcesChange,
-                    Note = !linkChanges && !resourcesChange ? "Already linked."
+                    LinkProposed = linkChanges || resourcesChange || interfacesChange,
+                    Note = !linkChanges && !resourcesChange && !interfacesChange ? "Already linked."
                         : host.HypervisorId is { } previous && previous != node.Id ? $"Moved from {NameOf(byId, previous)}."
                         : host.HypervisorId is null ? "Not linked yet."
                         : linkChanges ? "Records its VM identity."
-                        : $"Updates its resources to {Resources(guest)}.",
+                        : resourcesChange ? $"Updates its resources to {Resources(guest)}{(interfacesChange ? ", and its network interfaces" : "")}."
+                        : "Updates its network interfaces.",
                 });
             }
         }

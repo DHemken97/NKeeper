@@ -41,7 +41,7 @@ On a phone, the two panes show one at a time. On touch screens, **⋮** beside a
 
 - **Search** matches every word against names, addresses, MAC, description, tags, services and account names. Every term must match, and case doesn't matter:
   - `-kvma` finds hosts with that text in any field;
-  - `field:text` looks in one field only: `name:`, `hostname:`, `ip:`, `mac:`, `description:` (or `desc:`), `serial:`, `tag:` (a tag's name or value, or both as `tag:site:dc-a`), `service:` (type, label or port), `port:` (exact: `port:22` isn't 2222) and `user:` (or `login:`, saved login names). A field can be given more than once, e.g. `hostname:-kvma tag:ofs tag:kvm ip:10.0.1.`. `mac:` ignores separators, so `mac:aabbcc` finds `AA:BB:CC:…`;
+  - `field:text` looks in one field only: `name:`, `hostname:`, `ip:`, `mac:`, `description:` (or `desc:`), `serial:`, `tag:` (a tag's name or value, or both as `tag:site:dc-a`), `service:` (type, label or port), `port:` (exact: `port:22` isn't 2222) `user:` (or `login:`, saved login names), `network:` (a network interface's network name) and `vlan:` (exact: `vlan:2` isn't 20). `ip:` and `mac:` also look at the host's network interfaces, and `network:` and `vlan:` at tags of that name. A field can be given more than once, e.g. `hostname:-kvma tag:ofs tag:kvm ip:10.0.1.`. `mac:` ignores separators, so `mac:aabbcc` finds `AA:BB:CC:…`;
   - any other name is a tag: `env:prod` matches a tag named env whose value contains prod;
   - `site:"Datacenter A"` quotes a value with spaces;
   - an empty value means "has one": `env:` (an env tag), `hostname:` (a hostname).
@@ -100,6 +100,13 @@ A host has:
 - an optional **MAC address** and **description**;
 - its **hardware**: CPU cores (logical processors), memory and, for physical servers, the **serial number** (a Dell service tag). For a virtual machine, the CPU cores and memory are what its hypervisor gives it (vCPUs and allocated memory). Scans fill these in; you can also type them, with memory in GiB;
 - whether it's a **virtual machine**, and if so, which host it **runs on** (its KVM or Proxmox node). The VM's details link to that host, and the host lists the VMs running on it. Deleting the host keeps its VMs and clears their link;
+- its **network interfaces**: every network the host is on. Each interface has:
+  - a name (`eth0`), a MAC address and, if it has one, a **VLAN**;
+  - a **network name**, such as `Office LAN`. Use the same name on every host in that network; names already in use are suggested. If a host is on several VLANs, add an interface for each (`eth0.20`, `eth0.30`);
+  - one or more **IP addresses**, with or without the prefix length (`10.0.0.5` or `10.0.0.5/24`);
+  - for each address, an optional **NAT address**: the one it's reached on from outside, when a firewall translates it.
+
+  Interfaces describe the host. NKeeper still connects to the host's own IP address, which can be the NAT address. Scans fill them in (see [Scanning hosts](#scanning-hosts));
 - optionally, a **jump host** to **reach it through** (see [Jump hosts](#jump-hosts));
 - its own **tags**, **services** and **credentials**:
   - **Tags** are `name: value` pairs (the value is optional), e.g. `site: Datacenter A`, `env: production`, `role: sql`. A host can have the same tag name twice with different values. Tags are what you group, search and grant access by; hosts don't live in folders.
@@ -117,7 +124,7 @@ A host has:
 Administrators add hosts with **New host**. Anyone with *Manage* access can **Edit** or **Delete** a host.
 
 **Clone** (in the host's right-click menu, or the button in its details; administrators) opens the editor for a **new** host pre-filled from the original:
-- it has the same addresses, description, tags, services and credentials, and is named "… (copy)";
+- it has the same addresses, description, tags, services and credentials, and is named "… (copy)". Its network interfaces keep their names, networks and VLANs, but not their MAC and IP addresses;
 - change what differs (usually the name and address) and choose **Create host**;
 - **Cancel** creates nothing;
 - cloned credentials keep their stored passwords and keys, copied on the server without ever reaching your browser;
@@ -150,6 +157,8 @@ Administrators can bring in an mRemoteNG connection file with **Import** (next t
 - **Internal** (**Tasks ▸ Scan ▸ Internal ▸ credential**) logs in to the host over SSH and reads its own settings. It reads:
   - the hostname and operating system;
   - the MAC address of the network interface NKeeper reached;
+  - its **network interfaces** that have an IP address, with their MAC addresses and VLANs. The internal networks of Docker, Kubernetes, libvirt and the like are left out. If NKeeper reached the host through NAT, the outside address is noted as that IP's NAT address. You add the network names; scanning again keeps them. An interface whose addresses changed starts unticked;
+  - on a **Proxmox node**, each VM's and container's network cards from its configuration: the **VLAN tag**, and any static IP address. On a **KVM (libvirt) host**, the addresses libvirt knows, and the VLANs set in the VM's definition (Open vSwitch). They're saved on the VM's host along with where it runs, matched by MAC address. A VLAN set by the bridge or the switch isn't in the VM's configuration, so it can't be found this way;
   - the TCP ports it listens on, except those that only listen on localhost;
   - **SQL Server**: the port `sqlservr` listens on and the one set in `/var/opt/mssql/mssql.conf` (seeing SQL Server's process needs root (see [Root for NKeeper's tools](#root-for-nkeepers-tools)); otherwise it's found by its install and configuration);
   - **Oracle**: the databases in `/etc/oratab`, the running instances (`ora_pmon_<SID>`), the listener's port, and the service names it offers (`lsnrctl status`, when the login may run it; its internal XDB, `SYS$` and GUID-named services are left out);
@@ -161,7 +170,7 @@ Administrators can bring in an mRemoteNG connection file with **Import** (next t
 
   **Windows over SSH:** before anything else, the scan checks where the login landed: a Unix shell (bash, zsh…), or Windows, where OpenSSH for Windows starts cmd or PowerShell. On Windows it runs the same read-only PowerShell script as a [scan over Remote Desktop](#scanning-hosts), sent on PowerShell's input rather than its command line, and reads the same things as an RPC scan. Nothing is installed or left behind. It needs Windows PowerShell (`powershell.exe`). The scan's notes say which shell the login landed in.
 
-  **Windows hosts** are scanned over an **RPC** service instead (**Tasks ▸ Scan ▸ Internal**, *Over RPC (WMI)*), with a Windows login and its domain. It makes read-only WMI queries: the computer name, manufacturer and model, the Windows version, network adapters, listening TCP ports, **SQL Server instances** (from SQL Server's own registry settings: each instance's name, whether TCP/IP is on, and its static or dynamic port), enabled local accounts, logical processors, installed memory (the memory modules added up) and the BIOS serial number. WMI uses RPC on port 135 plus Windows' dynamic RPC ports, so the firewall must allow those from the NKeeper server, and the account must be allowed remote WMI (an administrator is). On Linux, NKeeper uses Impacket for this: the Docker image and the Linux installer include it.
+  **Windows hosts** are scanned over an **RPC** service instead (**Tasks ▸ Scan ▸ Internal**, *Over RPC (WMI)*), with a Windows login and its domain. It makes read-only WMI queries: the computer name, manufacturer and model, the Windows version, network adapters (each one's name, MAC address, IP addresses and, on Windows 8 / Server 2012 or later, its VLAN), listening TCP ports, **SQL Server instances** (from SQL Server's own registry settings: each instance's name, whether TCP/IP is on, and its static or dynamic port), enabled local accounts, logical processors, installed memory (the memory modules added up) and the BIOS serial number. WMI uses RPC on port 135 plus Windows' dynamic RPC ports, so the firewall must allow those from the NKeeper server, and the account must be allowed remote WMI (an administrator is). On Linux, NKeeper uses Impacket for this: the Docker image and the Linux installer include it.
 
   **Windows servers that only Remote Desktop reaches** can be scanned over their **RDP** service (**Tasks ▸ Scan ▸ Internal**, *Over Remote Desktop*). This is how it works:
   1. NKeeper signs in through its remote desktop gateway (guacd), with no browser window. The session gets a drive of NKeeper's own, `\\tsclient\NKeeper`.

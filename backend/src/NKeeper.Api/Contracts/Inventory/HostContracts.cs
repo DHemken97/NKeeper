@@ -185,6 +185,10 @@ public sealed record HostRequest : IValidatableObject
     [MaxLength(InventoryLimits.CeilingCredentials, ErrorMessage = "A host can have at most 1000 credentials.")]
     public HostCredentialRequest[] Credentials { get; init; } = [];
 
+    /// <summary>The network interfaces; left out (null), the host's are kept.</summary>
+    [MaxLength(HostInterface.MaxPerHost, ErrorMessage = "A host can have at most 100 network interfaces.")]
+    public HostInterfaceRequest[]? Interfaces { get; init; }
+
     /// <summary>The <c>version</c> from the last read. Required when updating.</summary>
     public uint? Version { get; init; }
 
@@ -292,6 +296,10 @@ public sealed record HypervisorLinkRequest
     /// <summary>The memory the hypervisor gives it, in MiB; kept when omitted.</summary>
     [Range(1, int.MaxValue)]
     public int? MemoryMiB { get; init; }
+
+    /// <summary>The network interfaces the hypervisor gives it, added to (or filling in) the VM's own by MAC address.</summary>
+    [MaxLength(HostInterface.MaxPerHost)]
+    public HostInterfaceRequest[]? Interfaces { get; init; }
 }
 
 public sealed record HypervisorLinksRequest
@@ -357,7 +365,8 @@ public sealed record HostResponse(
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset UpdatedAtUtc,
     uint Version,
-    bool CanManage);
+    bool CanManage,
+    IReadOnlyList<HostInterfaceResponse> Interfaces);
 
 /// <summary>A tag to take off: one value of it, or (without <see cref="Value"/>) every value.</summary>
 public sealed record BulkTagRemoval
@@ -592,6 +601,10 @@ public sealed record ScannedHostRequest
     /// <summary>The memory the hypervisor gives it, in MiB.</summary>
     [Range(1, int.MaxValue)]
     public int? MemoryMiB { get; init; }
+
+    /// <summary>The network interfaces the hypervisor gives it.</summary>
+    [MaxLength(HostInterface.MaxPerHost)]
+    public HostInterfaceRequest[]? Interfaces { get; init; }
 }
 
 public sealed record ScannedHostsRequest

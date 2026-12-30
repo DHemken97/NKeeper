@@ -235,6 +235,7 @@ describe('workspace', () => {
       jumpHostId: null,
       jumpCredentialId: null,
       zabbixHostId: null,
+      interfaces: [],
       tags: [{ name: 'site', value: 'DC-A', inheritable: true }],
       services: [{ protocol: 'Ssh', port: null, label: null }],
       credentials: [{ label: null, username: 'root', domain: null, notes: null, password: 's3cret!' }],
@@ -323,6 +324,7 @@ describe('workspace', () => {
       jumpHostId: null,
       jumpCredentialId: null,
       zabbixHostId: null,
+      interfaces: [],
       tags: [
         { name: 'env', value: 'production', inheritable: true },
         { name: 'site', value: 'DC-A', inheritable: true },

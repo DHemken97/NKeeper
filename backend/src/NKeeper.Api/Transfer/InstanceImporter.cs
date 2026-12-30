@@ -210,6 +210,7 @@ internal sealed class InstanceImporter(
                 JumpHostId = host.JumpHostId,
                 JumpCredentialId = host.JumpCredentialId,
                 ZabbixHostId = host.ZabbixHostId,
+                Interfaces = host.Interfaces ?? [],
                 CreatedAtUtc = host.CreatedAtUtc,
                 UpdatedAtUtc = host.UpdatedAtUtc,
                 CreatedByUserId = host.CreatedByUserId,

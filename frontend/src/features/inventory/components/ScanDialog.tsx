@@ -193,6 +193,7 @@ interface ScanResultsProps {
 
 const GROUPS: { group: ScanProposal['group']; title: string }[] = [
   { group: 'Host', title: 'Host details' },
+  { group: 'Network', title: 'Network interfaces' },
   { group: 'Services', title: 'Services' },
   { group: 'Logins', title: 'Logins' },
 ]
@@ -269,14 +270,14 @@ function ScanResults({ title, host, findings, sshPort, canAddHosts, onClose, onA
       const chosenGuests = links.filter((g) => chosenLinks.has(g.virtualMachineId))
       if (chosenGuests.length > 0) {
         const updated = await hostsApi.linkVirtualMachines(
-          chosenGuests.map((g) => ({ guestId: g.guestHostId!, hypervisorId: g.hypervisorHostId!, virtualMachineId: g.virtualMachineId, cpuCores: g.cpuCores, memoryMiB: g.memoryMiB })),
+          chosenGuests.map((g) => ({ guestId: g.guestHostId!, hypervisorId: g.hypervisorHostId!, virtualMachineId: g.virtualMachineId, cpuCores: g.cpuCores, memoryMiB: g.memoryMiB, ...(g.interfaces?.length ? { interfaces: g.interfaces } : {}) })),
         )
         updated.forEach(onApplied)
       }
       const newGuests = addable.filter((g) => chosenNew.has(g.virtualMachineId))
       if (newGuests.length > 0) {
         const created = await hostsApi.createFromScan(
-          newGuests.map((g) => ({ ...g.newHost!, hypervisorId: g.hypervisorHostId!, virtualMachineId: g.virtualMachineId, cpuCores: g.cpuCores, memoryMiB: g.memoryMiB })),
+          newGuests.map((g) => ({ ...g.newHost!, hypervisorId: g.hypervisorHostId!, virtualMachineId: g.virtualMachineId, cpuCores: g.cpuCores, memoryMiB: g.memoryMiB, ...(g.interfaces?.length ? { interfaces: g.interfaces } : {}) })),
         )
         created.forEach(onApplied)
       }
@@ -708,8 +709,15 @@ function guestResources(guest: ScannedGuest): string | null {
   const parts = [
     guest.cpuCores ? `${guest.cpuCores} vCPU${guest.cpuCores === 1 ? '' : 's'}` : null,
     guest.memoryMiB ? formatMemory(guest.memoryMiB) : null,
+    guestVlans(guest),
   ].filter(Boolean)
   return parts.length > 0 ? parts.join(', ') : null
+}
+
+/** The VLANs the hypervisor puts a guest's network cards on, e.g. "VLAN 20, 30". */
+function guestVlans(guest: ScannedGuest): string | null {
+  const vlans = [...new Set((guest.interfaces ?? []).map((i) => i.vlanId).filter((v) => v !== null))]
+  return vlans.length > 0 ? `VLAN ${vlans.join(', ')}` : null
 }
 
 /** What a new host would get: its address, MAC address, and where it runs; and why a host with its name isn't it. */

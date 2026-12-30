@@ -141,6 +141,25 @@ export interface TrustedKey {
   trustedAtUtc: string
 }
 
+/** An IP address of a network interface. */
+export interface HostInterfaceAddress {
+  /** With its prefix length when known: "10.0.0.5/24". */
+  address: string
+  /** The address it's reached on from elsewhere, through NAT. */
+  natAddress: string | null
+}
+
+/** A network interface of a host, and the network it's on. NKeeper connects to the host's own `ipAddress`. */
+export interface HostInterface {
+  /** What the system calls it, e.g. "eth0"; null when only the hypervisor knows of it. */
+  name: string | null
+  macAddress: string | null
+  /** The network it's on, as the users call it, e.g. "Office LAN". */
+  networkName: string | null
+  vlanId: number | null
+  addresses: HostInterfaceAddress[]
+}
+
 export interface Host {
   id: string
   name: string
@@ -168,6 +187,8 @@ export interface Host {
   jumpCredentialId: string | null
   /** The host's ID in Zabbix, when it's linked to one. */
   zabbixHostId: string | null
+  /** Absent from older servers. */
+  interfaces?: HostInterface[]
   tags: HostTag[]
   /** Worked out in the browser from the loaded hosts (see inheritance.ts); not sent by the API. */
   inheritedTags?: InheritedTag[]
@@ -217,6 +238,8 @@ export interface HostInput {
   jumpHostId: string | null
   jumpCredentialId: string | null
   zabbixHostId: string | null
+  /** Left out, the host's are kept. */
+  interfaces?: HostInterface[]
   tags: HostTag[]
   services: HostService[]
   credentials: HostCredentialInput[]
@@ -363,6 +386,8 @@ export interface ScannedGuest {
   note: string | null
   /** For a guest that isn't in NKeeper: the host that could be added for it (null without an address). */
   newHost: ProposedHost | null
+  /** The network interfaces the hypervisor gives it, with their VLANs. */
+  interfaces?: HostInterface[]
   /** Why a host NKeeper has with this name was taken to be a different VM (e.g. another site's "zproxy"). */
   namesake: string | null
 }
@@ -425,6 +450,7 @@ export interface ScannedHostInput extends ProposedHost {
   virtualMachineId: string
   cpuCores?: number | null
   memoryMiB?: number | null
+  interfaces?: HostInterface[]
 }
 
 /** What a scan found. Nothing is saved until the user applies findings to the host. */
@@ -457,6 +483,8 @@ export interface ScanFindings {
   memoryMiB: number | null
   /** Internal scans of physical hardware: the serial number. */
   serialNumber: string | null
+  /** Internal scans: the host's network interfaces that have an address. */
+  interfaces?: HostInterface[]
   /** Internal scans of physical Dell servers running Linux: their iDRAC's IP address. */
   idracAddress?: string | null
   /** Internal scans of Linux hosts: outgoing connections found (the host's, and its guests'), as recorded. */
@@ -502,6 +530,7 @@ export interface HypervisorLink {
   /** What the hypervisor gives it; kept when omitted. */
   cpuCores?: number | null
   memoryMiB?: number | null
+  interfaces?: HostInterface[]
 }
 
 export interface ScanResponse {
