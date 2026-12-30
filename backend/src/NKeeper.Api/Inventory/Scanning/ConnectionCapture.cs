@@ -33,27 +33,67 @@ internal static class ConnectionCapture
     /// <summary>The most distinct connections a capture reports (the busiest first).</summary>
     private const int MaxLines = 5000;
 
+    /// <summary>The most distinct connections counted on the host, in memory (about 60 bytes each).</summary>
+    internal const int MaxDistinct = 20_000;
+
+    /// <summary>The most packets a capture reads before it ends early.</summary>
+    internal const int MaxPackets = 2_000_000;
+
+    /// <summary>How long after its time is up (or NKeeper is gone) tcpdump has to end before it's killed.</summary>
+    internal const int KillAfterSeconds = 5;
+
+    /// <summary>
+    /// The part that runs as root: tcpdump ($2, with the filter $3) for $1 seconds. It must never
+    /// outlive the scan, so it ends at whichever comes first: its time (<c>timeout</c>, with a KILL if
+    /// it ignores being asked), <see cref="MaxPackets"/>, a signal, or the end of its input. NKeeper
+    /// holds the input open while it waits, so a cancelled scan, a lost connection or a stopped NKeeper
+    /// ends the capture at once. <c>ulimit -f 0</c>: the kernel refuses it any file.
+    /// </summary>
+    private static readonly string Watch = $$"""
+        ulimit -f 0
+        c=''
+        trap 'kill "$c" 2>/dev/null; exit 1' TERM HUP INT
+        exec 3<&0
+        timeout -k {{KillAfterSeconds}} "$1" "$2" -i any -nn -q -t -e -l -s 128 -c {{MaxPackets}} "$3" 2>/dev/null </dev/null 3<&- &
+        c=$!
+        ( while read -r x; do :; done; kill "$c" ) <&3 >/dev/null 2>&1 &
+        w=$!
+        exec 3<&-
+        wait "$c"; r=$?
+        kill "$w" 2>/dev/null
+        [ "$r" != 0 ] || echo '@@full'
+        """;
+
+    private const string Filter =
+        "ip and ((tcp[tcpflags] & (tcp-syn|tcp-ack) = tcp-syn) or (udp and udp dst portrange 1-1023 and not udp src portrange 1-1023))";
+
     /// <summary>
     /// The capture script: tcpdump on every interface for <paramref name="seconds"/>, reduced on the
     /// host to one counted line per (source MAC, source IP, destination IP, port, protocol), so only a
     /// summary crosses SSH. The snapshot length keeps only headers: no application data is read.
+    /// The counting is done in memory, for at most <see cref="MaxDistinct"/> connections, and never with
+    /// <c>sort</c>: that keeps every packet's line in the host's temporary folder until the capture
+    /// ends, which has filled a host's disk. Nothing here may write a file (<c>ulimit -f 0</c>).
+    /// Its input must stay open until it ends (see <see cref="Watch"/>).
     /// Prints "@@missing" without tcpdump, "@@noroot" without root, and "@@capture" before the lines.
     /// </summary>
-    public static string Script(int seconds) => $$"""
+    public static string Script(int seconds) => "exec sh -c " + SshScript.Quote($$"""
         d={{Math.Clamp(seconds, 1, MaxSeconds)}}
         p=''; [ "$(id -u)" = 0 ] || p='sudo -n'
         t=$(command -v tcpdump 2>/dev/null)
         for c in /usr/sbin/tcpdump /usr/bin/tcpdump /sbin/tcpdump; do [ -n "$t" ] || { [ -x "$c" ] && t=$c; }; done
         [ -n "$t" ] || { echo '@@missing'; exit 0; }
-        command -v timeout >/dev/null 2>&1 || { echo '@@notimeout'; exit 0; }
-        $p true 2>/dev/null || { echo '@@noroot'; exit 0; }
+        timeout -k 1 5 true 2>/dev/null || { echo '@@notimeout'; exit 0; }
+        $p true 2>/dev/null </dev/null || { echo '@@noroot'; exit 0; }
         echo '@@capture'
-        $p timeout "$d" "$t" -i any -nn -q -t -e -l -s 128 \
-          'ip and ((tcp[tcpflags] & (tcp-syn|tcp-ack) = tcp-syn) or (udp and udp dst portrange 1-1023 and not udp src portrange 1-1023))' 2>/dev/null \
-          | sed -E -n 's/^(.* )?([0-9a-f]{2}(:[0-9a-f]{2}){5}) .* ([0-9]+(\.[0-9]+){3})\.[0-9]+ > ([0-9]+(\.[0-9]+){3})\.([0-9]+): (tcp|UDP).*$/\2 \4 \6 \8 \9/p' \
-          | sort | uniq -c | sort -rn | head -n {{MaxLines}}
+        $p sh -c {{SshScript.Quote(Watch)}} nkeeper-capture "$d" "$t" '{{Filter}}' | (
+          ulimit -f 0
+          sed -E -n -e '/^@@/p' -e 's/^(.* )?([0-9a-f:]{17})( .*)? ([0-9]+(\.[0-9]+){3})\.[0-9]+ > ([0-9]+(\.[0-9]+){3})\.([0-9]+): (tcp|UDP).*$/\2 \4 \6 \8 \9/p' \
+          | awk '/^@@/ { print; next } $0 in n { n[$0]++; next } k < {{MaxDistinct}} { n[$0] = 1; k++; next } { more = 1 }
+              END { for (l in n) print n[l], l; if (more) print "@@full" }'
+        )
         echo '@@end'
-        """;
+        """);
 
     /// <summary>One line of the capture's summary: how many packets, from which MAC and address, to where.</summary>
     internal sealed record Seen(int Packets, string SourceMac, string SourceAddress, string TargetAddress, int Port, string Transport);
@@ -100,7 +140,11 @@ internal static class ConnectionCapture
             }
         }
 
-        return (seen, lines.Contains("@@end") ? null : "The capture of new connections ended early; what it saw so far was recorded.");
+        // The host doesn't sort: the busiest are picked here.
+        seen = [.. seen.OrderByDescending(s => s.Packets).Take(MaxLines)];
+        return (seen, !lines.Contains("@@end") ? "The capture of new connections ended early; what it saw so far was recorded."
+            : lines.Contains("@@full") ? "This host has too much traffic to record every new connection: the capture stopped at its limit, and what it saw until then was recorded."
+            : null);
     }
 
     /// <summary>
@@ -225,7 +269,12 @@ internal static class ConnectionCapture
         command.CommandTimeout = TimeSpan.FromSeconds(Math.Clamp(seconds, 1, MaxSeconds) + 60);
         try
         {
-            await command.ExecuteAsync(cancellationToken);
+            // The capture runs while its input is open: however this ends, closing it stops tcpdump on the host.
+            var (running, input) = await command.StartAsync(cancellationToken);
+            await using (input)
+            {
+                await running;
+            }
         }
         catch (SshOperationTimeoutException)
         {
