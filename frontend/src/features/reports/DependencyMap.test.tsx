@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -170,6 +170,18 @@ describe('dependency graph', () => {
   })
 })
 
+describe('excluded nodes', () => {
+  it('leaves out every connection from or to them, also an excluded address a host has since been added for', () => {
+    const edges = (...ids: string[]) =>
+      buildDependencyGraph(hosts, connections, null, [], new Set(ids)).edges.map((e) => `${e.from} ${e.to}`).sort()
+
+    expect(edges('h:db')).toEqual(['h:app ip:10.1.1.53', 'h:web h:app'])
+    expect(edges('ip:10.1.1.53')).toEqual(['h:app h:db', 'h:db h:app', 'h:web h:app'])
+    expect(edges('ip:10.1.2.9')).toEqual(edges('h:db'))
+    expect(edges('h:app')).toEqual([])
+  })
+})
+
 describe('networks', () => {
   it('reads CIDR ranges and single addresses, IPv4 and IPv6, and names what isn’t one', () => {
     const { networks, invalid } = parseNetworks('10.0.0.0/8, 192.168.1.7\nfd00::/8; 10.0.0.0/33 internet 10.0.0/8 ::1/129')
@@ -195,7 +207,10 @@ describe('networks', () => {
 })
 
 describe('dependency map report', () => {
-  afterEach(() => setInventoryLimits(DEFAULT_LIMITS))
+  afterEach(() => {
+    setInventoryLimits(DEFAULT_LIMITS)
+    localStorage.clear()
+  })
 
   function renderMap() {
     mockFetch({
@@ -268,6 +283,46 @@ describe('dependency map report', () => {
     expect(screen.getByText(/4 of 4 connections shown/)).toBeInTheDocument()
     await person.click(screen.getByRole('button', { name: 'Recorded networks' }))
     expect(field).toHaveValue('10.1.2.0/24')
+  })
+
+  it('excludes a right-clicked host, remembers it, and shows it again from the list', async () => {
+    const person = renderMap()
+
+    await person.pointer({ keys: '[MouseRight]', target: await screen.findByRole('button', { name: 'db01, 10.1.2.9' }) })
+    await person.click(screen.getByRole('menuitem', { name: 'Exclude from the map' }))
+    expect(screen.queryByRole('button', { name: 'db01, 10.1.2.9' })).not.toBeInTheDocument()
+    expect(screen.getByText(/2 of 2 connections shown/)).toBeInTheDocument()
+
+    // Still excluded when the page is opened again.
+    cleanup()
+    renderMap()
+    const list = await screen.findByRole('group', { name: 'Excluded from the map' })
+    expect(within(list).getByText('db01')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'db01, 10.1.2.9' })).not.toBeInTheDocument()
+
+    await person.click(within(list).getByRole('button', { name: 'Show db01 again' }))
+    expect(screen.getByRole('button', { name: 'db01, 10.1.2.9' })).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Excluded from the map' })).not.toBeInTheDocument()
+  })
+
+  it('clears every filter and exclusion at once', async () => {
+    const person = renderMap()
+
+    await person.click(await screen.findByRole('button', { name: 'app01, 10.1.1.6' }))
+    const clear = screen.getByRole('button', { name: 'Clear all filters' })
+    expect(clear).toBeDisabled()
+    await person.click(screen.getByRole('checkbox', { name: 'PostgreSQL (5432/tcp) · 1' }))
+    await person.click(screen.getByRole('checkbox', { name: 'Addresses not in NKeeper' }))
+    await person.type(screen.getByRole('textbox', { name: 'Networks' }), '10.1.1.0/24')
+    await person.click(within(screen.getByRole('region', { name: 'Details of app01' })).getByRole('button', { name: 'Exclude from the map' }))
+    expect(screen.getByText(/Nothing left to show/)).toBeInTheDocument()
+
+    await person.click(clear)
+    expect(screen.getByText(/4 of 4 connections shown/)).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Networks' })).toHaveValue('')
+    expect(screen.getByRole('checkbox', { name: 'Addresses not in NKeeper' })).toBeChecked()
+    expect(clear).toBeDisabled()
+    expect(localStorage.getItem('nkeeper.dependencyMap.excluded')).toBeNull()
   })
 
   it('hides addresses that aren’t in NKeeper on request', async () => {

@@ -60,12 +60,14 @@ export function serviceLabel(name: string | null, port: number, transport: strin
   return name ? `${name} (${port}/${transport})` : `Port ${port}/${transport}`
 }
 
-const hostNodeId = (hostId: string) => `h:${hostId}`
+export const hostNodeId = (hostId: string) => `h:${hostId}`
+export const addressNodeId = (address: string) => `ip:${address}`
 
 /**
  * The map's graph from the recorded connections: each destination address becomes the NKeeper host with
  * that address, or a node of its own. Connections older than `since` are left out, as are those to
- * addresses outside `networks` (when there are any) and a host's connections to itself. Services are numbered (for colors) over every connection, so hiding some later
+ * addresses outside `networks` (when there are any), those from or to a node in `excluded`, and a host's
+ * connections to itself. An excluded address stays excluded once a host has it. Services are numbered (for colors) over every connection, so hiding some later
  * never repaints the rest.
  */
 export function buildDependencyGraph(
@@ -73,7 +75,9 @@ export function buildDependencyGraph(
   connections: HostConnection[],
   since: Date | null = null,
   networks: readonly Network[] = [],
+  excluded: ReadonlySet<string> = new Set(),
 ): DependencyGraph {
+  const isExcluded = (host: Host) => excluded.has(hostNodeId(host.id)) || (host.ipAddress !== null && excluded.has(addressNodeId(host.ipAddress)))
   const byId = new Map(hosts.map((h) => [h.id, h]))
   const byAddress = new Map<string, Host>()
   for (const host of [...hosts].sort((a, b) => a.name.localeCompare(b.name))) {
@@ -97,13 +101,16 @@ export function buildDependencyGraph(
     if (!client || (since && new Date(c.lastSeenUtc) < since) || !inNetworks(networks, c.targetAddress)) {
       continue
     }
-    const from = hostNode(client)
     const target = byAddress.get(c.targetAddress)
+    if (isExcluded(client) || (target ? isExcluded(target) : excluded.has(addressNodeId(c.targetAddress)))) {
+      continue
+    }
+    const from = hostNode(client)
     let to: string
     if (target) {
       to = hostNode(target)
     } else {
-      to = `ip:${c.targetAddress}`
+      to = addressNodeId(c.targetAddress)
       if (!nodes.has(to)) {
         nodes.set(to, { id: to, hostId: null, label: c.targetAddress, address: c.targetAddress })
       }
