@@ -50,8 +50,15 @@ internal static class ImpacketHelper
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            process.Kill(entireProcessTree: true);
             throw new SessionException(SessionErrorCodes.Timeout, timedOut);
+        }
+        finally
+        {
+            // Timed out, stopped by the user, or failed half-way: never left running.
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+            }
         }
     }
 

@@ -12,6 +12,7 @@ import { toFormErrors } from '../../../lib/formErrors'
 import { hostsApi } from '../api/inventoryApi'
 import { toHostDraft, toHostInput } from '../drafts'
 import { credentialNeedsPassword, credentialProblem } from '../hostMenu'
+import { scanPoolSizes } from '../scanConnections'
 import { scanProposals, type ScanProposal } from '../scanProposals'
 import { DEFAULT_CAPTURE_SECONDS, PROTOCOL_INFO, type Host, type InternalScanLogin, type ScanFindings, type ScannedGuest, type ServiceProtocol } from '../types'
 import styles from './ScanDialog.module.css'
@@ -95,15 +96,11 @@ export function BulkScanDialog({ hosts, canAddHosts, onClose, onApplied }: BulkS
   const [protocols, setProtocols] = useState<ReadonlySet<ScanProtocol>>(DEFAULT_PROTOCOLS)
   const [items, setItems] = useState<Item[] | null>(null)
   const [setupError, setSetupError] = useState<string | null>(null)
-  const cancelled = useRef(false)
+  /** Stops the running scans, on the server and the hosts too, when the dialog closes (Stop) or the page changes. */
+  const running = useRef<AbortController | null>(null)
   const { bulkScanParallel, bulkRdpScanParallel } = useInventoryLimits()
 
-  useEffect(() => {
-    cancelled.current = false
-    return () => {
-      cancelled.current = true
-    }
-  }, [])
+  useEffect(() => () => running.current?.abort(), [])
 
   const readyCount = useMemo(
     () => hosts.filter((h) => (mode === 'saved' ? savedLogin(h, protocols).login : scannable(h, protocols).length > 0)).length,
@@ -148,27 +145,28 @@ export function BulkScanDialog({ hosts, canAddHosts, onClose, onApplied }: BulkS
       }
     })
     setItems(initial)
+    const controller = new AbortController()
+    running.current = controller
+    const { signal } = controller
 
     const update = (id: string, patch: Partial<Item>) =>
-      !cancelled.current && setItems((current) => current?.map((item) => (item.host.id === id ? { ...item, ...patch } : item)) ?? current)
+      !signal.aborted && setItems((current) => current?.map((item) => (item.host.id === id ? { ...item, ...patch } : item)) ?? current)
     // Remote Desktop scans have their own, smaller pool: each holds a desktop session in guacd.
     const waiting = initial.filter((item) => item.status === 'waiting')
     const isRdp = (item: Item) => item.host.services[item.login!.serviceIndex].protocol === 'Rdp'
-    const pools = [
-      { queue: waiting.filter((item) => !isRdp(item)), size: bulkScanParallel },
-      { queue: waiting.filter(isRdp), size: bulkRdpScanParallel },
-    ]
+    const [others, rdp] = [waiting.filter((item) => !isRdp(item)), waiting.filter(isRdp)]
+    const sizes = scanPoolSizes({ waiting: others.length, atOnce: bulkScanParallel }, { waiting: rdp.length, atOnce: bulkRdpScanParallel })
     const scanOne = async (item: Item) => {
       update(item.host.id, { status: 'scanning' })
       try {
-        let response = await hostsApi.scanInternal(item.host.id, item.login!)
+        let response = await hostsApi.scanInternal(item.host.id, item.login!, undefined, signal)
         if (response.status === 'trustRequired' && response.hostKey) {
           if (!trustNewKeys) {
             const what = item.host.services[item.login!.serviceIndex].protocol === 'Rdp' ? 'TLS certificate' : 'SSH host key'
             update(item.host.id, { status: 'skipped', message: `Its ${what} isn’t trusted yet: scan it on its own to check it, or trust new keys.` })
             return
           }
-          response = await hostsApi.scanInternal(item.host.id, item.login!, response.hostKey.fingerprint)
+          response = await hostsApi.scanInternal(item.host.id, item.login!, response.hostKey.fingerprint, signal)
         }
         update(item.host.id, response.findings ? { status: 'done', findings: response.findings } : { status: 'failed', message: 'The scan returned nothing.' })
       } catch (error) {
@@ -176,11 +174,14 @@ export function BulkScanDialog({ hosts, canAddHosts, onClose, onApplied }: BulkS
       }
     }
     const worker = async (queue: Item[]) => {
-      for (let item = queue.shift(); item && !cancelled.current; item = queue.shift()) {
+      for (let item = queue.shift(); item && !signal.aborted; item = queue.shift()) {
         await scanOne(item)
       }
     }
-    await Promise.all(pools.flatMap(({ queue, size }) => Array.from({ length: Math.min(Math.max(1, size), queue.length) }, () => worker(queue))))
+    await Promise.all([
+      ...Array.from({ length: sizes.others }, () => worker(others)),
+      ...Array.from({ length: sizes.rdp }, () => worker(rdp)),
+    ])
   }
 
   const finished = items !== null && items.every((item) => item.status !== 'waiting' && item.status !== 'scanning')
