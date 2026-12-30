@@ -13,6 +13,12 @@ namespace NKeeper.Api.RemoteSessions;
 /// <param name="KeyProtocol">The protocol the server's identities (host keys, certificates) are trusted under.</param>
 /// <param name="Jump">The jump host to tunnel through (its own SSH target), when the host has one.</param>
 /// <param name="HostName">The host's name, for messages.</param>
+/// <param name="SudoPassword">
+/// What sudo is given when a tool needs root and the login isn't root and has no sudo without a password:
+/// the credential's own sudo password, else its login password when it signs in with one (not a key).
+/// Only for users who may manage the host (or typed the password themselves); never for terminals or SFTP,
+/// which connect on their own: it's only used by <see cref="Ssh.HostCommand"/>, for NKeeper's own scripts.
+/// </param>
 internal sealed record SessionTarget(
     Guid HostId,
     string Address,
@@ -26,7 +32,8 @@ internal sealed record SessionTarget(
     IReadOnlyList<HostTrustedKey> KnownKeys,
     ServiceProtocol KeyProtocol,
     SessionTarget? Jump = null,
-    string HostName = "")
+    string HostName = "",
+    string? SudoPassword = null)
 {
     /// <summary>Who and where, as the session's bar and the audit log show it; "via" the jump host when it goes through one.</summary>
     public string Display =>
@@ -73,7 +80,7 @@ internal sealed class SessionTargetResolver(HostAccess access, CredentialProtect
 
         // RACADM always uses the iDRAC's SSH port; the service's port is its HTTPS (Redfish) port.
         var port = racadm ? defaultPort : service.Port ?? defaultPort;
-        string? username, domain, password, privateKey = null;
+        string? username, domain, password, privateKey = null, sudoPassword = null;
         string credentialSource;
         if (start.UseSignInCredentials)
         {
@@ -106,6 +113,7 @@ internal sealed class SessionTargetResolver(HostAccess access, CredentialProtect
             domain = credential.Domain;
             password = credential.ProtectedPassword is null ? null : protector.Unprotect(credential.ProtectedPassword);
             privateKey = credential.ProtectedPrivateKey is null ? null : protector.Unprotect(credential.ProtectedPrivateKey);
+            sudoPassword = credential.ProtectedSudoPassword is null ? null : protector.Unprotect(credential.ProtectedSudoPassword);
             credentialSource = $"credential {credentialId}";
         }
         else
@@ -131,6 +139,18 @@ internal sealed class SessionTargetResolver(HostAccess access, CredentialProtect
             ServiceProtocol.Proxmox => ServiceProtocol.Https,
             _ => protocol,
         };
+        // A key's "password" is its passphrase, not the account's. A saved password gives root only to
+        // those who may manage the host: others can use its tools, but only with what the login may do
+        // without it (as before). A one-off password is the user's own; the sign-in one is RDP's only.
+        var sudo = start.UseSignInCredentials ? null
+            : !string.IsNullOrEmpty(sudoPassword) ? sudoPassword
+            : string.IsNullOrEmpty(privateKey) && !string.IsNullOrEmpty(password) ? password
+            : null;
+        if (sudo is not null && start.CredentialId is not null && await access.GetPermissionAsync(host.Id, user, cancellationToken) != HostPermission.Manage)
+        {
+            sudo = null;
+        }
+
         return new SessionTarget(
             host.Id,
             // The service's own address (an iDRAC's), else the host's: an IP address is used over the
@@ -146,7 +166,8 @@ internal sealed class SessionTargetResolver(HostAccess access, CredentialProtect
             host.TrustedKeys.Where(k => k.Protocol == keyProtocol && k.Port == port).ToList(),
             keyProtocol,
             host.JumpHostId is { } jumpId ? await ResolveJumpAsync(jumpId, host.JumpCredentialId, user, cancellationToken) : null,
-            host.Name);
+            host.Name,
+            sudo);
     }
 
     /// <summary>Whether a credential is used with a service: all services, or that one among those it names.</summary>

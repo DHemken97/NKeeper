@@ -164,6 +164,20 @@ public sealed class LinuxToolParsingTests
     }
 
     [Fact]
+    public void ASlowAuditLog_IsCutShort_AndSaidSo_WithoutLosingTheModeAndModules()
+    {
+        Assert.Contains("t='timeout 30'", SelinuxHost.StatusScript(null, null), StringComparison.Ordinal);
+
+        var status = SelinuxHost.ParseStatus("@@mode\nEnforcing\n@@modules\n100 apache pp\n@@audit\n@@ausearch-exit 124\n");
+
+        Assert.Equal("Enforcing", status.Mode);
+        Assert.Single(status.Modules);
+        Assert.Empty(status.Denials);
+        Assert.Equal("Reading the audit log took longer than 30 seconds, so none of its denials are shown. Choose a shorter time.", status.AuditProblem);
+        Assert.Null(SelinuxHost.ParseStatus("@@mode\nEnforcing\n@@modules\n@@audit\n<no matches>\n@@ausearch-exit 1\n").AuditProblem);
+    }
+
+    [Fact]
     public void InstallingAPolicy_CarriesItsSourceSafely()
     {
         const string source = "module x 1.0;\n# '; reboot; '\n";

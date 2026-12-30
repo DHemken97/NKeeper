@@ -41,9 +41,13 @@ export interface CredentialDraft {
   clearPassword: boolean
   privateKey: string
   clearPrivateKey: boolean
+  /** A new sudo password to store; empty keeps the current one. */
+  sudoPassword: string
+  clearSudoPassword: boolean
   /** Whether the server already holds a secret (it is never sent to the browser). */
   hasPassword: boolean
   hasPrivateKey: boolean
+  hasSudoPassword: boolean
   /** The services (their draft keys) it's used with; null for all of them. */
   serviceKeys: number[] | null
 }
@@ -118,8 +122,11 @@ export function newCredentialDraft(existing?: HostCredential, serviceKeys: numbe
     clearPassword: false,
     privateKey: '',
     clearPrivateKey: false,
+    sudoPassword: '',
+    clearSudoPassword: false,
     hasPassword: existing?.hasPassword ?? false,
     hasPrivateKey: existing?.hasPrivateKey ?? false,
+    hasSudoPassword: existing?.hasSudoPassword ?? false,
     serviceKeys,
   }
 }
@@ -212,6 +219,7 @@ export function toHostInput(draft: HostDraft, version?: number): HostInput {
       // Secrets are sent exactly as typed, and only when set or explicitly cleared.
       ...(c.clearPassword ? { clearPassword: true } : c.password ? { password: c.password } : {}),
       ...(c.clearPrivateKey ? { clearPrivateKey: true } : c.privateKey.trim() ? { privateKey: c.privateKey } : {}),
+      ...(c.clearSudoPassword ? { clearSudoPassword: true } : c.sudoPassword ? { sudoPassword: c.sudoPassword } : {}),
     })),
     version,
   }

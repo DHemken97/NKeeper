@@ -185,6 +185,13 @@ public sealed class HostHealthChecker(IServiceScopeFactory scopes, IOptions<Heal
         {
             await using var scope = scopes.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<NKeeperDbContext>();
+
+            // A host deleted while it was checked: saving would fail on its foreign key, which EF Core logs as an error.
+            if (!await db.Hosts.AnyAsync(h => h.Id == hostId, cancellationToken))
+            {
+                return;
+            }
+
             var existing = await db.ServiceChecks.Where(c => c.HostId == hostId).ToListAsync(cancellationToken);
             foreach (var result in results)
             {

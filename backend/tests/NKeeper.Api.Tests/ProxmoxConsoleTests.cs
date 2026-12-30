@@ -114,10 +114,30 @@ public sealed class ProxmoxConsoleTests(PostgresServerFixture postgres, ProxmoxA
 
         var answer = await PostAsync("/api/proxmox/guest", Request(host, vm: 105));
 
-        Assert.Equal(new ProxmoxGuestInfo(105, "qemu", "pve2", "app01", "running"), answer.GetProperty("guest").Deserialize<ProxmoxGuestInfo>(Json));
+        Assert.Equal(new ProxmoxGuestInfo(105, "qemu", "pve2", "app01", "running", Autostart: true), answer.GetProperty("guest").Deserialize<ProxmoxGuestInfo>(Json));
         Assert.Equal(
             [new ProxmoxNode("pve1", true), new ProxmoxNode("pve2", true), new ProxmoxNode("pve3", false)],
             answer.GetProperty("nodes").Deserialize<List<ProxmoxNode>>(Json));
+    }
+
+    [Theory]
+    [InlineData(101, "qemu", "pve1")]
+    [InlineData(300, "lxc", "pve1")]
+    public async Task Autostart_IsTurnedOnAndOff_InTheGuestsConfiguration(int vm, string type, string node)
+    {
+        var host = await CreateTrustedHostAsync(("root", ProxmoxApiFixture.Password));
+        var key = $"{node}/{type}/{vm}";
+        var request = (bool enabled) => new { hostId = host.Id, serviceIndex = 0, credentialId = host.Credentials[0].Id, vm, enabled };
+
+        Assert.False((await PostAsync("/api/proxmox/guest", Request(host, vm: vm))).GetProperty("guest").GetProperty("autostart").GetBoolean());
+
+        var on = await PostAsync("/api/proxmox/autostart", request(true));
+        Assert.True(on.GetProperty("guest").GetProperty("autostart").GetBoolean());
+        Assert.Equal(1, pve.OnBoot[key]);
+
+        var off = await PostAsync("/api/proxmox/autostart", request(false));
+        Assert.False(off.GetProperty("guest").GetProperty("autostart").GetBoolean());
+        Assert.Equal(0, pve.OnBoot[key]);
     }
 
     [Theory]

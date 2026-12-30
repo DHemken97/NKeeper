@@ -61,6 +61,13 @@ internal static class SshAuthentication
         SshOperationTimeoutException or OperationCanceledException or TimeoutException =>
             new(SessionErrorCodes.Timeout, $"Timed out connecting to {target.Address}:{target.Port}.", ex),
         SshConnectionException connection => new(SessionErrorCodes.ConnectionFailed, $"The SSH connection failed: {connection.Message}", ex),
+        // OpenSSL refusing a SHA-1 signature: the server only signs its host key with ssh-rsa (OpenSSH before 7.2).
+        System.Security.Cryptography.CryptographicException crypto when crypto.Message.Contains("invalid digest", StringComparison.OrdinalIgnoreCase) =>
+            new(SessionErrorCodes.ConnectionFailed,
+                $"Couldn't open an SSH session to {target.Address}:{target.Port}: the server signs its host key only with SHA-1 (ssh-rsa), which the NKeeper server's " +
+                "operating system no longer accepts. Update SSH on that server (OpenSSH 7.2 or later signs with SHA-2), or allow SHA-1 on the NKeeper server " +
+                "(on RHEL-like systems: update-crypto-policies --set DEFAULT:SHA1).",
+                ex),
         // Something unexpected: say what, so it can be acted on without the server's logs.
         _ => new(SessionErrorCodes.ConnectionFailed, $"Couldn't open an SSH session to {target.Address}:{target.Port} ({ex.GetType().Name}: {ex.Message.TrimEnd('.')}).", ex),
     };

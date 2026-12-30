@@ -44,7 +44,7 @@ public sealed class HostManager(NKeeperDbContext db, HostAccess access, Credenti
             .ToList(),
         h.Credentials
             .OrderBy(c => c.Position)
-            .Select(c => new HostCredentialResponse(c.Id, c.Label, c.Username, c.Domain, c.Notes, c.ProtectedPassword != null, c.ProtectedPrivateKey != null, c.ServiceIds))
+            .Select(c => new HostCredentialResponse(c.Id, c.Label, c.Username, c.Domain, c.Notes, c.ProtectedPassword != null, c.ProtectedPrivateKey != null, c.ServiceIds, c.ProtectedSudoPassword != null))
             .ToList(),
         h.TrustedKeys
             .OrderBy(k => k.Protocol).ThenBy(k => k.Port).ThenBy(k => k.Algorithm)
@@ -580,6 +580,15 @@ public sealed class HostManager(NKeeperDbContext db, HostAccess access, Credenti
                     credential.ProtectedPrivateKey = null;
                 }
 
+                if (!string.IsNullOrEmpty(update.SudoPassword))
+                {
+                    credential.ProtectedSudoPassword = protector.Protect(update.SudoPassword);
+                }
+                else if (update.ClearSudoPassword)
+                {
+                    credential.ProtectedSudoPassword = null;
+                }
+
                 changed = true;
             }
         }
@@ -623,6 +632,7 @@ public sealed class HostManager(NKeeperDbContext db, HostAccess access, Credenti
                 Position = host.Credentials.Count == 0 ? 0 : host.Credentials.Max(c => c.Position) + 1,
                 ProtectedPassword = string.IsNullOrEmpty(addition.Password) ? null : protector.Protect(addition.Password),
                 ProtectedPrivateKey = string.IsNullOrEmpty(addition.PrivateKey) ? null : protector.Protect(addition.PrivateKey),
+                ProtectedSudoPassword = string.IsNullOrEmpty(addition.SudoPassword) ? null : protector.Protect(addition.SudoPassword),
             });
             changed = true;
         }
@@ -964,7 +974,12 @@ public sealed class HostManager(NKeeperDbContext db, HostAccess access, Credenti
                 var source = copySources.GetValueOrDefault(sourceId)
                     ?? throw new InventoryValidationException(
                         $"credentials[{index}].copyFromCredentialId", "The credential to copy no longer exists. Reload and try again.");
-                credential = new HostCredential { ProtectedPassword = source.ProtectedPassword, ProtectedPrivateKey = source.ProtectedPrivateKey };
+                credential = new HostCredential
+                {
+                    ProtectedPassword = source.ProtectedPassword,
+                    ProtectedPrivateKey = source.ProtectedPrivateKey,
+                    ProtectedSudoPassword = source.ProtectedSudoPassword,
+                };
             }
             else
             {
@@ -997,6 +1012,15 @@ public sealed class HostManager(NKeeperDbContext db, HostAccess access, Credenti
             else if (request.ClearPrivateKey)
             {
                 credential.ProtectedPrivateKey = null;
+            }
+
+            if (!string.IsNullOrEmpty(request.SudoPassword))
+            {
+                credential.ProtectedSudoPassword = protector.Protect(request.SudoPassword);
+            }
+            else if (request.ClearSudoPassword)
+            {
+                credential.ProtectedSudoPassword = null;
             }
 
             kept.Add(credential);

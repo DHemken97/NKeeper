@@ -40,6 +40,9 @@ public sealed class ProxmoxApiFixture : IAsyncLifetime
     /// <summary>Tasks started, as "path?parameters" (e.g. "nodes/pve2/qemu/105/status/suspend?todisk=1").</summary>
     public ConcurrentQueue<string> Tasks { get; } = new();
 
+    /// <summary>Each guest's "onboot" ("node/type/vmid" → 1 or 0): app01 starts with its node; the others don't.</summary>
+    public ConcurrentDictionary<string, int> OnBoot { get; } = new() { ["pve2/qemu/105"] = 1 };
+
     /// <summary>Tasks whose status was asked for, so they've finished.</summary>
     private readonly ConcurrentDictionary<string, bool> _polled = new();
 
@@ -66,7 +69,7 @@ public sealed class ProxmoxApiFixture : IAsyncLifetime
                     return;
                 }
 
-                if (cookie && HttpMethods.IsPost(context.Request.Method) && context.Request.Headers["CSRFPreventionToken"] != Csrf)
+                if (cookie && !HttpMethods.IsGet(context.Request.Method) && context.Request.Headers["CSRFPreventionToken"] != Csrf)
                 {
                     context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpResponseFeature>()!.ReasonPhrase = "Permission check failed (invalid csrf token)";
                     context.Response.StatusCode = StatusCodes.Status401Unauthorized;
@@ -107,6 +110,15 @@ public sealed class ProxmoxApiFixture : IAsyncLifetime
         }));
         _app.MapPost("/api2/json/nodes/{node}/{type}/{vmid}/status/{call}", (HttpRequest request, string node, string type, int vmid, string call) =>
             StartTask(request, node, $"nodes/{node}/{type}/{vmid}/status/{call}"));
+        // A configuration without onboot means "no", as in Proxmox.
+        _app.MapGet("/api2/json/nodes/{node}/{type}/{vmid}/config", (string node, string type, int vmid) =>
+            Results.Json(new { data = OnBoot.TryGetValue($"{node}/{type}/{vmid}", out var onboot) && onboot == 1 ? (object)new { name = "guest", onboot = 1 } : new { name = "guest" } }));
+        _app.MapPut("/api2/json/nodes/{node}/{type}/{vmid}/config", async (HttpRequest request, string node, string type, int vmid) =>
+        {
+            var form = await request.ReadFormAsync();
+            OnBoot[$"{node}/{type}/{vmid}"] = form["onboot"] == "1" ? 1 : 0;
+            return Results.Json(new { data = (object?)null });
+        });
         _app.MapPost("/api2/json/nodes/{node}/{type}/{vmid}/migrate", (HttpRequest request, string node, string type, int vmid) =>
             StartTask(request, node, $"nodes/{node}/{type}/{vmid}/migrate"));
         _app.MapGet("/api2/json/nodes/{node}/tasks/{upid}/status", (string node, string upid) =>

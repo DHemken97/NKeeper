@@ -64,6 +64,25 @@ public sealed class InventoryLimitsTests(PostgresServerFixture postgres) : IAsyn
     }
 
     [Fact]
+    public async Task Connection_networks_are_saved_tidied_and_checked()
+    {
+        using var admin = await _factory.CreateSignedInClientAsync(Ct);
+        Assert.Equal(JsonValueKind.Null, (await admin.GetFromJsonAsync<JsonElement>("/api/settings/limits", Ct)).GetProperty("connectionNetworks").ValueKind);
+
+        (await admin.SendJsonAsync(HttpMethod.Put, "/api/admin/limits", new { connectionNetworks = "10.1.0.0/8\n192.168.0.0/16" }, Ct)).EnsureSuccessStatusCode();
+        var read = await admin.GetFromJsonAsync<JsonElement>("/api/settings/limits", Ct);
+        Assert.Equal("10.0.0.0/8, 192.168.0.0/16", read.GetProperty("connectionNetworks").GetString());
+
+        var bad = await admin.SendJsonAsync(HttpMethod.Put, "/api/admin/limits", new { connectionNetworks = "10.0.0.0/8, the internet" }, Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+        Assert.Contains("isn't a network", await bad.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+
+        // Empty records every connection again.
+        (await admin.SendJsonAsync(HttpMethod.Put, "/api/admin/limits", new { connectionNetworks = " " }, Ct)).EnsureSuccessStatusCode();
+        Assert.Equal(JsonValueKind.Null, (await admin.GetFromJsonAsync<JsonElement>("/api/settings/limits", Ct)).GetProperty("connectionNetworks").ValueKind);
+    }
+
+    [Fact]
     public async Task Bulk_scan_parallelism_is_saved()
     {
         using var admin = await _factory.CreateSignedInClientAsync(Ct);

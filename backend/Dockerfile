@@ -27,7 +27,9 @@ RUN apt-get update \
     && /opt/impacket/bin/pip install --no-cache-dir impacket==0.12.0 \
     && rm -rf /var/lib/apt/lists/* \
     # The diagnostics file's volume starts with this folder's owner.
-    && install -d -m 700 -o "$APP_UID" /var/lib/nkeeper-diagnostics
+    && install -d -m 700 -o "$APP_UID" /var/lib/nkeeper-diagnostics \
+    # Likewise the RDP uploads' volume. guacd (another account) may enter a session's folder, not list them.
+    && install -d -m 711 -o "$APP_UID" /var/lib/nkeeper-rdp
 
 # The official image ships a non-root "app" user; never run the API as root.
 USER $APP_UID

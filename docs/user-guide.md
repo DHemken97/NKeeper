@@ -39,10 +39,12 @@ After sign-in, NKeeper is a single page in the spirit of mRemoteNG:
 
 On a phone, the two panes show one at a time.
 
-- **Search** matches every word against names, addresses, MAC, description, tags, services and account names:
-  - `env:prod` matches a tag by name and value;
+- **Search** matches every word against names, addresses, MAC, description, tags, services and account names. Every term must match, and case doesn't matter:
+  - `-kvma` finds hosts with that text in any field;
+  - `field:text` looks in one field only: `name:`, `hostname:`, `ip:`, `mac:`, `description:` (or `desc:`), `serial:`, `tag:` (a tag's name or value, or both as `tag:site:dc-a`), `service:` (type, label or port), `port:` (exact: `port:22` isn't 2222) and `user:` (or `login:`, saved login names). A field can be given more than once, e.g. `hostname:-kvma tag:ofs tag:kvm ip:10.0.1.`. `mac:` ignores separators, so `mac:aabbcc` finds `AA:BB:CC:…`;
+  - any other name is a tag: `env:prod` matches a tag named env whose value contains prod;
   - `site:"Datacenter A"` quotes a value with spaces;
-  - `env:` means "has an env tag".
+  - an empty value means "has one": `env:` (an env tag), `hostname:` (a hostname).
   - Clicking a tag on a host filters by it.
 - **Group by** up to three levels of tag names, the service type, or **Runs on** (the hypervisor a VM runs on), e.g. *site → role* or *Runs on → role*. A host appears under every value it has. Hosts without the tag collect in a "No site" group. Under **Runs on**, a hypervisor heads its own group, followed by its VMs, since it runs on its own hardware (a nested hypervisor also appears under the host it runs on). Other hosts that run on no known host collect in "Not on a known host". Your last grouping choice is saved to your account and used by default on your next visit; a grouping in the page URL takes precedence.
 - **Collapse all / Expand all** (the arrows next to **Refresh**, when the tree is grouped) closes or opens every group at once. After collapsing all, opening a group shows its subgroups still closed.
@@ -64,7 +66,7 @@ On a phone, the two panes show one at a time.
   Each change says how many hosts it affects. **Apply** saves them all in one go, and hosts you can't manage are left out. A plain click on a host goes back to a single host.
 
   **Internal scan…** in the same pane scans every selected host. It works like a single internal scan, a few hosts at a time (4 over SSH or RPC plus 2 over Remote Desktop, unless an administrator changed them in **Settings ▸ Limits**):
-  - **Scan over** the ticked protocols: **SSH**, **RPC (WMI)** and **Remote Desktop**. Each shows how many of the selected hosts have it. SSH and RPC are ticked to start with. Remote Desktop isn't, because it signs in to a whole desktop session on each server. A host with several of these is scanned over the first one in that list.
+  - **Scan over** the ticked protocols: **SSH**, **RPC (WMI)** and **Remote Desktop**. Each shows how many of the selected hosts have it. SSH and RPC are ticked to start with. Remote Desktop isn't, because it signs in to a whole desktop session on each server. A host with several is scanned over its first SSH or RPC service (in the host's own order), and over Remote Desktop only when it has neither.
   - **Log in with** each host's own saved login for those protocols (hosts without one are skipped), or one username and password for all of them, used once and not saved.
   - **Host keys:** hosts NKeeper hasn't connected to before are skipped by default, so you can check their keys (or RDP certificates) one at a time. Tick **Trust new SSH host keys** to accept them on first connection instead. Changed keys and certificates are always refused.
   - **Review:** the findings are listed host by host, with the same defaults as a single scan. VM links and new VMs found on any scanned hypervisor are listed once each, even when several nodes of a cluster report them. Hosts that weren't scanned are listed with the reason. **Apply** saves what you ticked.
@@ -101,9 +103,15 @@ A host has:
 - its own **tags**, **services** and **credentials**:
   - **Tags** are `name: value` pairs (the value is optional), e.g. `site: Datacenter A`, `env: production`, `role: sql`. A host can have the same tag name twice with different values. Tags are what you group, search and grant access by; hosts don't live in folders.
   - **Services** are the ways to connect: SSH, Telnet, RDP, RPC, VNC, HTTP, HTTPS, KVM, Proxmox, iDRAC, Microsoft SQL Server, Oracle, SAP ASE and Rep Server (SAP Replication Server). Those are the only types you can add. A host may still have an SFTP, FTP, WinRM, PowerShell or Other service from an older version; its details mark it *Not supported*, and editing the host says it will be removed when you save (cancel to keep it). Each has an optional port and label. The first one is the default. An **iDRAC** service also has the iDRAC's own **address**, since it isn't the server's. A **SQL Server** service has an optional **instance** name (empty for the default instance). When you save a host with a new SQL Server service (in the editor, a scan or a bulk edit), NKeeper adds an `sa` credential used with that instance alone, without a password: set its password before you use it, or delete it. It isn't added when an `sa` credential already covers the instance, and isn't brought back once you delete it. An **Oracle** service needs its **service name**.
-  - **Tools** are the checkboxes under an SSH or RPC service: which of **Connect ▸ Tools** it offers (**Files**, **Storage**, **Journal** and **SELinux** on SSH; **Event Log Viewer** on RPC). All are on by default. For SSH on a Windows host, for example, untick Journal, SELinux and Storage. This tidies the menus; it isn't a permission, as anyone who can open the service can run the same things in a terminal.
-  - **Credentials** have a username, domain, label, password, SSH private key and notes. Passwords and keys are **write-only**: once saved, NKeeper only shows that one is stored. Leave the field empty when editing to keep it, or choose to clear it.
+  - **Tools** are the checkboxes under an SSH or RPC service: which of **Connect ▸ Tools** it offers (**Files**, **Storage**, **Journal**, **SELinux** and **Connection Monitor** on SSH; **Event Log Viewer** on RPC). All are on by default. For SSH on a Windows host, for example, untick Journal, SELinux, Storage and Connection Monitor. This tidies the menus; it isn't a permission, as anyone who can open the service can run the same things in a terminal.
+  - **Credentials** have a username, domain, label, password, SSH private key, sudo password and notes. Passwords and keys are **write-only**: once saved, NKeeper only shows that one is stored. Leave the field empty when editing to keep it, or choose to clear it.
   - **Use with** says which of the host's services a credential is for: **All services** (the default), or the ones you tick. For example, `sa` only for MS SQL and `administrator` only for RDP and RPC: the Connect, Tools and Scan menus then offer each only where it belongs, and NKeeper refuses it for any other service. A credential follows its services when you reorder them, and isn't given services you add later (tick them too).
+  - <a id="root-for-nkeepers-tools"></a>**Root for NKeeper's tools.** Scans, Storage, SELinux, the journal, KVM, Proxmox and migrations run their commands as root when they can:
+    - a **root** login, or a user who may use **`sudo` without a password**, works as always;
+    - otherwise, NKeeper gives `sudo` the credential's **sudo password**, else its **login password** (a credential with an SSH key needs the sudo password: its password is the key's passphrase). Each command then runs in a root shell started with `sudo -S`, given the password on its input, so it never appears in a command line or the host's process list;
+    - **only administrators and people with Manage access** to the host get this. People with Use access can still run the tools, but only with what the login can do without the password;
+    - terminals and file transfers **never** use it: you get the login's own shell, and type `sudo` yourself;
+    - before sending the password, NKeeper checks that `sudo` really asks for it. If it doesn't (for example a `NOPASSWD` rule just for the shell), the password isn't sent. When `sudo` refuses it (wrong password, a user not in sudoers, `Defaults requiretty`), the tool's "needs root" message says which.
 
 Administrators add hosts with **New host**. Anyone with *Manage* access can **Edit** or **Delete** a host.
 
@@ -142,10 +150,10 @@ Administrators can bring in an mRemoteNG connection file with **Import** (next t
   - the hostname and operating system;
   - the MAC address of the network interface NKeeper reached;
   - the TCP ports it listens on, except those that only listen on localhost;
-  - **SQL Server**: the port `sqlservr` listens on and the one set in `/var/opt/mssql/mssql.conf` (seeing SQL Server's process needs root, or `sudo` without a password; otherwise it's found by its install and configuration);
+  - **SQL Server**: the port `sqlservr` listens on and the one set in `/var/opt/mssql/mssql.conf` (seeing SQL Server's process needs root (see [Root for NKeeper's tools](#root-for-nkeepers-tools)); otherwise it's found by its install and configuration);
   - **Oracle**: the databases in `/etc/oratab`, the running instances (`ora_pmon_<SID>`), the listener's port, and the service names it offers (`lsnrctl status`, when the login may run it; its internal XDB, `SYS$` and GUID-named services are left out);
   - the local accounts that can log in (a real shell; root and regular users);
-  - the CPU cores (`nproc`), installed memory (`lsmem`, else the kernel's total) and, on physical hardware, the serial number. Only root can read the serial number on most systems: scan as root, or as a user with passwordless sudo, to get it.
+  - the CPU cores (`nproc`), installed memory (`lsmem`, else the kernel's total) and, on physical hardware, the serial number. Only root can read the serial number on most systems: scan as root (see [Root for NKeeper's tools](#root-for-nkeepers-tools)) to get it.
 
   **On the network, an internal scan is a single SSH login**, like an administrator's, so it suits places that don't allow scanning. The commands only read local state and contact no other machines. It needs Linux or another Unix with `sh`, or Windows with OpenSSH.
 
@@ -201,6 +209,11 @@ Administrators can bring in an mRemoteNG connection file with **Import** (next t
     Add services and logins afterwards. Addresses come from the node itself: libvirt's DHCP leases and the node's ARP table (running VMs), and Proxmox containers' and cloud-init VMs' static addresses. A VM with no address and a name that isn't a hostname is listed but can't be added from the scan.
 
 - **Neighbours on the network** (internal scans): the scan reads the host's own neighbour (ARP/NDP) table — the machines it has recently talked to — and matches each to an NKeeper host by its **MAC address**, else its **IP address**. This fills in network segments the NKeeper server can't see without a loud scan of its own; nothing is probed, as the table is already there. Each neighbour that's already a host is summarised under **Known neighbours**. Each one that isn't can be added (administrators): tick **Add …** for the addresses you want, start unticked, with **Select all**. A new host gets the neighbour's IP and MAC address; add a name, services and logins afterwards. The host's own addresses and NKeeper's are left out, as are incomplete, loopback, link-local and multicast entries. A neighbour table only holds recent contacts and expires quickly, so it shows who's been active lately, not the whole network.
+- **Outgoing connections** (internal scans of Linux hosts over SSH): what the host connects to, recorded for the **Dependency map** report. Only connections the host *makes* are kept; connections coming in to it are the other host's outgoing ones, recorded when that host is scanned. Two sources, and nothing is installed on the host:
+    - **Open connections:** the host's open TCP connections (`ss`), except those to a port it listens on. No root needed. This catches long-lived connections such as database connection pools.
+    - **New connections:** the scan then watches for 20 seconds with `tcpdump`, as root (a root login, or sudo: without a password or with the password saved on the credential). It keeps only the first packet of each TCP connection, and UDP sent to well-known ports (DNS, NTP, syslog, SNMP…), headers only. On a **VM host** (Proxmox or libvirt) it also sees its VMs' and containers' connections, and each packet's MAC address says which guest made it: one scan of a node records all its guests, without logging in to them. A guest's connections are recorded on its NKeeper host when it has one and you may change it.
+    - **Which networks:** by default every connection is recorded, servers on the internet included. To record only your own networks, an administrator lists them in **Settings ▸ Limits ▸ Record connections only to these networks**, in CIDR form separated by commas, e.g. `10.0.0.0/8, 192.168.0.0/16` (**Private networks** fills in the three private ranges). Scans then leave out connections to any other address, and say how many they left out. Connections recorded before the networks were set stay recorded; the report hides them (see *Dependency map*), and **Forget its recorded connections** clears a host's.
+    - Without tcpdump (on Debian and Proxmox: `apt install tcpdump`) or root, only the open connections are recorded, and the scan's notes say why. When scanning several hosts together, choose how long to watch (from not at all to 5 minutes). Each scan adds what it saw: connections are kept with when they were first and last seen, so scanning again over days fills in nightly jobs and other occasional traffic.
 
 Changing a host's hostname or IP address forgets its trusted keys too, for the same reason.
 
@@ -227,7 +240,7 @@ The scan runs on the server, so closing the dialog doesn't stop it: reopen **Sca
 
 Right-click a host in the tree, or press the Menu key or Shift+F10 on it, then choose **Connect ▸ service ▸ credential**. Each session opens as a tab next to the host details and keeps running while you switch tabs, and while you're on Reports, Users or Settings: **Hosts** brings you back to them as you left them. Sessions close when you close them, sign out, or close or reload the browser tab.
 
-**Connect** lists the clients: SSH, Telnet, RDP, VNC, RPC, web interfaces, iDRAC and VM consoles. The tools that do more than open a client are under **Connect ▸ Tools**: **Files**, **Storage**, **Journal** and **SELinux** (on an SSH service), **Event Log Viewer** (on an RPC service), **KVM** (a hypervisor's VMs), **MS SQL**, **Oracle**, **SAP ASE** and **Replication Server**.
+**Connect** lists the clients: SSH, Telnet, RDP, VNC, RPC, web interfaces, iDRAC and VM consoles. The tools that do more than open a client are under **Connect ▸ Tools**: **Files**, **Storage**, **Journal**, **SELinux** and **Connection Monitor** (on an SSH service), **Event Log Viewer** (on an RPC service), **KVM** (a hypervisor's VMs), **MS SQL**, **Oracle**, **SAP ASE** and **Replication Server**.
 
 - **Double-click** a host to connect with its first connectable service and first suitable credential. If none fits, you're asked for a login.
 - The **Connect** button in the host details opens the same menu, which is the way to connect on touch screens.
@@ -278,7 +291,7 @@ Any Linux host with an SSH service has **Connect ▸ Tools ▸ Storage ▸ crede
 - **Multipath** (`multipath`, from multipath-tools or device-mapper-multipath): each map with its WWID, device, vendor and size, and every path's device-mapper, checker and kernel state. A map is green when all its paths are ready. **Reload maps** after changing the configuration, and **Flush** a map that's no longer used. **Rename** a map to give it a name of your own: NKeeper sets the alias in the map's block in the host's multipath configuration (or adds `/etc/multipath/conf.d/nkeeper-alias-<wwid>.conf` when it has none) and reloads the maps. If the map doesn't take the name, the configuration is put back. A rename applies to this host only, and whatever has the map open keeps working, but its old `/dev/mapper` name goes away, so change anything that refers to it (fstab, LVM filters, DRBD, VM disks).
 - **DRBD** (`drbdadm` and `drbdsetup`): every configured resource, including those that are down, with this node's role, its disks' states and each peer's connection, role, replication and sync progress. Bring a resource **Up** or **Down**, make it **Primary** or **Secondary**, **Connect** or **Disconnect** its peers, or **Adjust** it to its configuration.
 - **Asks first:** logging out, flushing, taking a resource down, changing its role and disconnecting it say what will happen and wait for you to confirm. The tools still refuse what would break something in use (a mounted map or a primary in use), and the tab shows their answer.
-- **Root:** the tools need root. Sign in as root, or as a user who may use `sudo` without a password.
+- **Root:** the tools need root (see [Root for NKeeper's tools](#root-for-nkeepers-tools)).
 - **Logins and trust** are the same as SSH. Each change is recorded in the audit log (category *Storage*), with what it acted on.
 
 ## Event Log Viewer (Windows)
@@ -303,7 +316,7 @@ Any Linux host with systemd and an SSH service has **Connect ▸ Tools ▸ Journ
 - **Search** is a regular expression on the message, run on the host. Written in lower case it ignores case; any capital makes it case-sensitive. It needs systemd 237 or later (not CentOS 7).
 - **Reading:** click a message to see all of it, with its unit, PID and host. Each read gets up to 200 entries; **Load older entries** gets the next ones. **Find** only searches the entries already loaded. Messages over 4 KB aren't sent by the journal, and say so.
 - **Follow** shows new entries as they arrive, on one SSH connection, so watching doesn't fill the journal with logins. It needs an empty **Stop**. A tab keeps the newest 5,000 entries.
-- **The login:** root or a user who may use `sudo` without a password sees everything. So does one in the `systemd-journal` group. Others see only their own entries, and the tab says so.
+- **The login:** root (see [Root for NKeeper's tools](#root-for-nkeepers-tools)) sees everything. So does one in the `systemd-journal` group. Others see only their own entries, and the tab says so.
 - **Logins and trust** are the same as SSH. Reading and following are recorded in the audit log (category *Linux journals*), but what the entries said isn't.
 
 ## SELinux
@@ -318,6 +331,18 @@ Any Linux host with an SSH service has **Connect ▸ Tools ▸ SELinux ▸ crede
 - **Installing and removing** rebuild the host's whole policy, which can take a minute or more. Each is checked against the modules the host lists afterwards, and recorded in the audit log (category *SELinux policies*).
 - **Tools on the host:** `audit2allow` is in `policycoreutils-python-utils` and `checkmodule` in `checkpolicy` on Red Hat family systems. If one is missing, the tab says which.
 - **Not here:** changing the mode, booleans, file contexts and ports. Use SSH for those.
+
+### Connection Monitor
+
+Any Linux host with an SSH service has **Connect ▸ Tools ▸ Connection Monitor ▸ credential**. It shows the host's open connections in a tab, like the database Blocking Manager shows sessions, and keeps them up to date while the tab is open. NKeeper reads them with the host's own `ss` over one SSH connection; nothing is installed, and nothing keeps running on the host once the tab closes.
+
+- **Each connection** shows the **program** and PID that holds it, the local **user** that owns it, its **direction** (*OUT*: the host connected; *IN*: something connected to a port the host listens on), the local and remote address, the remote **NKeeper host** when one has that IP address (click it to open it), the **service** (from the server side's port), its **state** (`ESTAB`, `SYN-SENT`, `TIME-WAIT`, `CLOSE-WAIT`…), its receive and send **queues** (red when data is waiting), and how long it's been **open**. A *≥* means it was already open when the monitor started.
+- **Auto-refresh** reads the host every 2, 5 (the default), 10 or 30 seconds, or only on **Refresh**. A tab in the background isn't read; showing it again reads at once. **Stop** ends the SSH connection and keeps the last reading on screen; **Start again** reconnects.
+- **Find** searches programs, PIDs, users, addresses, ports, services, states and remote host names. **Direction** shows only in or out, and **Hide loopback** (on to begin with) hides the host talking to itself. **Download CSV** saves what's shown.
+- **Preserve History** keeps every server the host talked to, in or out, for as long as the tab is open (closing the tab forgets it; nothing is saved). **History** lists each server once, however many connections or ports it took: its service, the programs and users involved, when it was first and last seen, how many connections, and how many are open now. Connections that open and close between two readings aren't seen, so a shorter refresh catches more.
+- **Closing a connection:** right-click it (or press Shift+F10, or Delete) and **Close connection…**. After you confirm, the host's kernel resets that TCP connection (`ss -K`); both programs see it drop at once. You need to be able to manage the host, and the login needs root. Each close is recorded in the audit log (category *Connection monitor*), as is opening the monitor.
+- **Root:** as root (a root login, or sudo: without a password or with the password saved on the credential), every connection shows its program. Otherwise only the login's own connections do, connections can't be closed, and the tab says so.
+- **Needs:** `ss`, from iproute2, which nearly every Linux distribution installs. Closing also needs a kernel built with `CONFIG_INET_DIAG_DESTROY`, as the major distributions' kernels are.
 
 ## Microsoft SQL Server
 
@@ -446,7 +471,14 @@ Windows desktops through Apache Guacamole's guacd.
 - **Keyboard:** typing goes to the remote computer while the desktop has focus. **Ctrl+Alt+Del** and **Fullscreen** are in the status bar. In Chromium, full screen also captures Win and Alt+Tab.
 - **Clipboard:** the text clipboard syncs both ways. Reading your clipboard needs browser permission and HTTPS (or `localhost`).
 - **Sound** plays.
-- **Off:** file transfer, drives, printing, microphone and recording.
+- **Upload file** (in the status bar, next to Ctrl+Alt+Del) copies files from your computer to the remote one:
+  - They appear on a temporary drive: **This PC ▸ NKeeper on NKeeper**, or `\\tsclient\NKeeper` in any address bar. Press F5 if the folder was already open. On a Linux server with xrdp, look in `~/thinclient_drives/GUACFS`.
+  - **Copy what you want to keep.** The drive and its files are deleted when the session ends, including when you reconnect.
+  - Up to 2 GB a file and 4 GB a session. A second file with the same name gets a number, e.g. `setup (2).exe`.
+  - The remote computer can only read the drive, so it can't send files back.
+  - The server must allow drive redirection. A group policy can turn it off (*Do not allow drive redirection*), and then the drive doesn't appear.
+  - Every upload is in the audit log, with its name and size.
+- **Off:** downloads from the remote computer, your own drives, printing, microphone and recording.
 - **Requirements:** RDP needs a credential with a username and password; the credential's domain is used as the Windows domain.
 - **My sign-in:** if you signed in to NKeeper with your Active Directory account, RDP services also offer **My sign-in** (`CORP\you`), which logs in to the desktop as you. Your password stays on the NKeeper server. Double-clicking a host with an RDP service and no saved credential uses it too. If you changed your domain password since signing in, sign out of NKeeper and back in.
 - **Security setting** (per RDP service): *Automatic* uses NLA when offered, otherwise TLS. You can also choose *NLA only* or *TLS only*. Insecure legacy RDP security is never used.
@@ -486,10 +518,10 @@ An **RPC** service (port 135, the endpoint mapper) is mainly for [scanning Windo
 
 Add a **KVM** service (port 22 by default) to a hypervisor host, with an SSH credential. The same service works for libvirt hosts and Proxmox VE nodes: NKeeper finds out which one it is. Then **Connect ▸ Tools ▸ KVM ▸ credential**:
 
-- **The VM list:** like virt-manager, NKeeper connects over SSH, asks libvirt (`qemu:///system`) for the virtual machines, and lists each one's name, state and console type. **Refresh** updates the list.
+- **The VM list:** like virt-manager, NKeeper connects over SSH, asks libvirt (`qemu:///system`) for the virtual machines, and lists each one's name, state, whether it **autostarts** (starts when the host does) and console type. **Refresh** updates the list.
 - **The console:** **Open console** on a running VM with a SPICE or VNC display opens it in its own tab, with **Ctrl+Alt+Del**, **Type clipboard** and **Fullscreen**.
 - **Type clipboard:** VM consoles share no clipboard, so this types the clipboard's text into the VM, key by key (up to 10,000 characters; **Stop typing** stops it). If the browser won't let NKeeper read the clipboard, it asks you to paste the text instead. VNC consoles type any character the VM's keyboard layout has. SPICE consoles press the keys of a US keyboard, so other characters are skipped (and you're told how many), and a VM with another layout gets that layout's characters for those keys.
-- **From the VM itself:** a VM host that a scan linked to its libvirt host (see *Which VMs run where*) has **Connect ▸ KVM console ▸ login**, which opens its SPICE or VNC console in the VM's own tab. It also has **Tasks ▸ KVM ▸ action ▸ login**: Shut down, Reboot, Pause, Hibernate (a managed save: memory to disk, then off), Stop, Reset, Resume and Start, each confirmed first. A shutdown waits until the VM is off. The logins are the libvirt host's, for its KVM service, which it needs. **Migrate…** moves it to another KVM host with its storage (see [Migrating VMs with their storage](#migrating-vms-with-their-storage)). Actions are recorded in the audit log.
+- **From the VM itself:** a VM host that a scan linked to its libvirt host (see *Which VMs run where*) has **Connect ▸ KVM console ▸ login**, which opens its SPICE or VNC console in the VM's own tab. It also has **Tasks ▸ KVM ▸ action ▸ login**: Shut down, Reboot, Pause, Hibernate (a managed save: memory to disk, then off), Stop, Reset, Resume and Start, each confirmed first. A shutdown waits until the VM is off. **Autostart…** shows whether the VM starts when its host does, and turns that on or off (`virsh autostart`); every task's dialog shows it too. The logins are the libvirt host's, for its KVM service, which it needs. **Migrate…** moves it to another KVM host with its storage (see [Migrating VMs with their storage](#migrating-vms-with-their-storage)). Actions are recorded in the audit log.
 - **Network path:** the console is tunnelled through NKeeper's SSH connection to the hypervisor, so the VM's console port can stay on the hypervisor's loopback.
 - **Passwords:** the VM's console password, if set, is read from libvirt and used automatically. libvirt reveals it only to accounts with full (read-write) access to `qemu:///system`.
 - **Resolution:** a SPICE display is shown at the VM's resolution, and scrolls if it's bigger than the tab. With the SPICE guest agent (`spice-vdagent`) installed in the VM, the resolution follows the tab's size. A VNC display is scaled to fit the tab.
@@ -502,7 +534,7 @@ Add a **KVM** service (port 22 by default) to a hypervisor host, with an SSH cre
 - **The VM list** is the whole cluster's, read with `pvesh`, with a **Node** column. Containers and templates aren't listed.
 - **The console** is VNC, opened the way Proxmox's own console opens it: `qm vncproxy` relays the VM's display, with a one-time VNC password that NKeeper sets and uses for you. VMs on other nodes of the cluster are reached through the node you connected to, over the cluster's own SSH between nodes.
 - **No console:** a VM whose display is a serial terminal (`vga: serial0`) or `none` has no console button.
-- **On the node:** `pvesh` and `qm` need **root**. Sign in as root, or as a user who may use `sudo` without a password. TCP forwarding isn't needed.
+- **On the node:** `pvesh` and `qm` need **root (see [Root for NKeeper's tools](#root-for-nkeepers-tools))**. TCP forwarding isn't needed.
 - **Idle consoles:** Proxmox ends a console after 15 minutes with nothing happening on it. **Reconnect** opens it again.
 
 ## Proxmox consoles (through the Proxmox API)
@@ -517,10 +549,11 @@ Add a **Proxmox** service (HTTPS, port 8006 by default) to a Proxmox VE node, wi
   - **Migrate…** moves it to another node you choose, with its storage (see [Migrating VMs with their storage](#migrating-vms-with-their-storage)). A running VM can move live; a running container is restarted on the new node. Disks on the node's local storage can be copied along.
   - **Shut down** and **Reboot** ask its operating system (a VM needs ACPI or the guest agent). **Pause** freezes it in memory. **Hibernate** saves its memory to disk and stops it. **Stop** and **Reset** act at once, like the power and reset buttons, and lose anything unsaved.
   - **Resume** continues a paused one; **Start** starts a stopped or hibernated one.
+  - **Autostart…** shows whether it starts when its node boots (its **Start at boot** option, `onboot`), and turns that on or off. It changes the setting at once, without a task. Every task's dialog shows the current setting too.
   - The dialog shows its current state and asks first, then follows Proxmox's task until it ends. Closing the dialog doesn't stop the task. Containers can't hibernate or reset.
   - Starting one that's already running, or shutting down or stopping one that's already off, isn't a failure: it's already as wanted, and the dialog says so (*was already running*, *was already off*). The same goes for KVM VMs.
   - Each action is recorded in the audit log. Users with *Use* access to the VM get these too: what the Proxmox login may do is up to Proxmox.
-- **Permissions:** the account needs **VM.Console** on the VM to open its console, **VM.PowerMgmt** for power actions, and **VM.Migrate** to migrate (and to see it). It doesn't need root, SSH or sudo.
+- **Permissions:** the account needs **VM.Console** on the VM to open its console, **VM.PowerMgmt** for power actions, **VM.Config.Options** to change autostart (**VM.Audit** to see it), and **VM.Migrate** to migrate (and to see it). It doesn't need root, SSH or sudo.
 - **Certificate:** the node's certificate is trusted on first use, like any HTTPS service (it's shared with the node's web sessions).
 - **Reconnecting:** each console is good for one connection. **Reconnect** opens a new one.
 - **The node** must be an NKeeper host you can see, with a Proxmox service. Otherwise there's no Proxmox console or Proxmox task entry.
@@ -535,6 +568,15 @@ Add a **Proxmox** service (HTTPS, port 8006 by default) to a Proxmox VE node, wi
    - **what each disk is**, in words, traced down from its image file or device through the file system, LVM, DRBD, multipath and iSCSI: e.g. *an image file on the host's own disk*, *an image file on network storage (nfs4 at /mnt/nas)*, *an image file on a file system (ext4 at /srv/vms) on DRBD resource r0*, or *DRBD resource r1, used directly as the disk*. When nothing has to be handed over, it says so;
    - **only the options that apply** (see *Options*): no iSCSI choice without iSCSI, no DRBD choice without DRBD, no live choice for a VM that isn't running (or a reason instead, when it can't move live);
    - **what blocks the move**, e.g. a DRBD resource that isn't configured on the new host or isn't UpToDate there, tools that aren't installed there, a disk on the old host's own storage, a VM already defined on the new host;
+   - **what the new host lacks for the VM** (KVM). libvirt only finds these out when the VM starts, and in a migration that's after it was stopped and moved, so NKeeper reads the VM's definition (`virsh dumpxml`, both the saved one and the one it runs with) and checks the new host first. Each of these blocks the move:
+     - a **bridge** a network card is plugged in to, or a **host interface** it uses directly (macvtap), that the new host doesn't have;
+     - a **libvirt network** or **storage pool** that isn't defined there, or isn't started;
+     - an **ISO or floppy image** in one of its drives that isn't at the same path there (unless it's on storage that moves with the VM);
+     - a **PCI device** passed through that the new host has no device for. When it has one at that address, a note asks you to check it's the same kind of device and free;
+     - its **QEMU binary** (`<emulator>`), its **architecture**, or its **machine type** (e.g. `pc-i440fx-rhel7.0.0`, which newer QEMUs drop), when the new host's QEMU lacks it. The message lists the machine types of that kind the new host has;
+     - a **disk in its saved definition that it isn't running with** (added for its next start): NKeeper moves the disks the VM runs with, so it wouldn't start on the new host. Restart the VM first. A disk attached only until it stops is a note instead.
+
+     Less free memory on the new host than the VM is given is a note, not a blocker;
    - **SSH between the hosts**, tested first wherever the move needs it: Proxmox moves VMs over its nodes' own SSH, and a live libvirt move runs `virsh migrate` over SSH from the old host to the new one (and back, to roll back). A failed test blocks the migration, or turns a live move into an offline one, and says why;
    - Changing an option checks again. **Change** goes back to choosing where it goes.
 3. **Review steps.** Before anything happens, NKeeper lists every step it will take, in order, each naming exactly what and where: e.g. *Unmount /srv/vms (ext4 on /dev/drbd0) on kvm01*, *Log in to iSCSI target iqn… at 10.0.0.5:3260 on kvm02*, *Copy web's libvirt definition from kvm01 to kvm02 (virsh dumpxml, then virsh define), then remove it from kvm01 (virsh undefine)*. It marks the optional tidying-up steps, says from which step until which the VM is off, and what happens if a step fails. Only then can you start it. When you do, NKeeper plans again; if the steps would now be different (something changed on the hosts), it doesn't start, and asks you to review again.
@@ -567,7 +609,7 @@ Add a **Proxmox** service (HTTPS, port 8006 by default) to a Proxmox VE node, wi
 
 Tidying up the old host (logging out, taking DRBD down, deleting old copies) never puts the migration back: if it fails, the migration is done with a warning, and the step says why.
 
-**What the hosts need:** root, or sudo without a password, on both, and the tools for their storage (`iscsiadm`, `multipath`, `drbdadm`, `lvm`). libvirt moves a VM offline by defining it on the new host (`virsh dumpxml` / `define`) and removing it from the old one, so the hosts don't need SSH between them for that. The migration's start and end are in the audit log.
+**What the hosts need:** root (see [Root for NKeeper's tools](#root-for-nkeepers-tools)) on both, and the tools for their storage (`iscsiadm`, `multipath`, `drbdadm`, `lvm`). libvirt moves a VM offline by defining it on the new host (`virsh dumpxml` / `define`) and removing it from the old one, so the hosts don't need SSH between them for that. The migration's start and end are in the audit log.
 
 ## Dell iDRAC (virtual console, status and power, RACADM)
 
@@ -644,10 +686,16 @@ The figures come from the hosts' hardware fields: scan the hypervisors (internal
 - **Linked to a missing Zabbix host:** links to a Zabbix host that was deleted, or that the API token can't see. **Unlink** clears them.
 - **Linked:** every pair, folded away.
 
+**Dependency map** shows what depends on what, from the outgoing connections internal scans recorded (see *Scanning hosts*):
+- **The map:** hosts are boxes, and addresses that aren't in NKeeper are dashed boxes. An arrow goes from each host to what it connects to, colored by service (port and transport). Boxes are grouped by **subnet**, **VM host**, **cluster** or any **tag** (e.g. a `vlan` tag); VMs go by the tags they inherit too. Drag to pan; **−** and **+** zoom.
+- **Services:** a checkbox per service (e.g. *PostgreSQL (5432/tcp) · 12*) shows or hides its arrows; **All** and **None** tick or clear them all. Hosts that only hidden services connected are hidden too. The seven busiest services have colors of their own; the rest are gray (hover an arrow for its port).
+- **A host:** hover over it to bring out its connections, or click it to see what it **depends on**, what it's **used by**, and every host its failure could reach, directly or through others. Hosts that connect to each other are marked *both ways*. **Forget its recorded connections** clears a host's, e.g. after it was rebuilt for something else.
+- **Seen** leaves out connections not seen lately; **Addresses not in NKeeper** hides those. **Networks** shows only connections to the networks listed (CIDR, separated by commas, e.g. `10.0.0.0/8`). It starts with the networks scans record (**Settings ▸ Limits**), so it also hides connections recorded before those were set; change it to look at others, and **Recorded networks** (or **All networks**) puts it back. Entries that aren't networks are named and ignored. **Table of the shown connections** lists every arrow, and **Download CSV** saves it.
+
 **Duplicate hosts** finds hosts that look like the same machine and combines them:
 - **Matching:** the first field both hosts have decides, in this order: MAC address, IP address, hostname (without its domain), name. Two hosts with different MAC addresses are never duplicates, even with the same IP or name. Hosts reached through different jump hosts only match by MAC address, since they can share a private address.
 - **Choosing:** each group lists its hosts. The one holding the most (details, services, credentials, tags) is ticked to **Keep**; choose another if you like, and untick any host that isn't really a duplicate.
-- **Combine** asks first, then: the kept host keeps its own details and fills in the ones it lacks from the others (hostname, address, MAC, hardware, serial, Zabbix link, where a VM runs, jump host). It gets their tags, services and credentials unless it has them already; a credential it has takes a password or key it lacks, and the services of both. Trusted keys come along from a duplicate at the same address. VMs that ran on, hosts reached through, and access given for the others move to it. Then the others are **deleted**.
+- **Combine** asks first, then: the kept host keeps its own details and fills in the ones it lacks from the others (hostname, address, MAC, hardware, serial, Zabbix link, where a VM runs, jump host). It gets their tags, services and credentials unless it has them already; a credential it has takes a password or key it lacks, and the services of both. Trusted keys come along from a duplicate at the same address. VMs that ran on, hosts reached through, access given for, and connections recorded for the others move to it. Then the others are **deleted**.
 - You need to be able to manage every host in the group. Combining is recorded in the audit log.
 
 **IP address map** is a spreadsheet of your address space:

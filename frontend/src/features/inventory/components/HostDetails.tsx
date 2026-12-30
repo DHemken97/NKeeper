@@ -399,6 +399,7 @@ export function HostDetails({
                     <div className={styles.badges}>
                       {credential.hasPassword ? <Badge>Password</Badge> : null}
                       {credential.hasPrivateKey ? <Badge>SSH key</Badge> : null}
+                      {credential.hasSudoPassword ? <Badge>Sudo password</Badge> : null}
                       {!credential.hasPassword && !credential.hasPrivateKey ? <span className={styles.muted}>No secret</span> : null}
                     </div>
                   </li>

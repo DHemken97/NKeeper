@@ -33,6 +33,7 @@ export function VirtualMachinesView({ session, active, onShowHost, onOpenConsole
   const target = session.title
   // Proxmox lists the whole cluster, so say which node each VM is on.
   const showNode = vms?.some((vm) => vm.node) ?? false
+  const showAutostart = vms?.some((vm) => vm.autostart != null) ?? false
 
   useEffect(() => {
     let cancelled = false
@@ -118,6 +119,7 @@ export function VirtualMachinesView({ session, active, onShowHost, onOpenConsole
                     <th scope="col">Name</th>
                     {showNode ? <th scope="col">Node</th> : null}
                     <th scope="col">State</th>
+                    {showAutostart ? <th scope="col">Autostart</th> : null}
                     <th scope="col">Console</th>
                     <th scope="col">
                       <span className="visually-hidden">Actions</span>
@@ -134,6 +136,7 @@ export function VirtualMachinesView({ session, active, onShowHost, onOpenConsole
                         <td>
                           <span className={`${styles.dot} ${running ? styles.connected : ''}`} /> {vm.state}
                         </td>
+                        {showAutostart ? <td>{vm.autostart == null ? '—' : vm.autostart ? 'Yes' : 'No'}</td> : null}
                         <td>{vm.display ? vm.display.toUpperCase() : '—'}</td>
                         <td className={styles.vmActions}>
                           {running && vm.display ? (

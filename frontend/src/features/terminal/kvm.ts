@@ -11,6 +11,8 @@ export interface VirtualMachine {
   display: string | null
   /** The Proxmox node the VM is on; null for libvirt. */
   node?: string | null
+  /** libvirt: whether it starts when its host does; null when not known (Proxmox nodes over SSH). */
+  autostart?: boolean | null
 }
 
 export interface HostKeyPrompt {

@@ -7,7 +7,10 @@ import { limitsApi, setInventoryLimits, type InventoryLimits } from '../../inven
 import styles from '../../transfer/pages/TransferPage.module.css'
 import own from '../pages/SettingsPage.module.css'
 
-const FIELDS = ['maxServicesPerHost', 'maxCredentialsPerHost', 'maxTagsPerHost', 'scanUsersPreselectedUpTo', 'zipReserveGigabytes', 'bulkScanParallel', 'bulkRdpScanParallel']
+const FIELDS = ['maxServicesPerHost', 'maxCredentialsPerHost', 'maxTagsPerHost', 'scanUsersPreselectedUpTo', 'zipReserveGigabytes', 'bulkScanParallel', 'bulkRdpScanParallel', 'connectionNetworks']
+
+/** The private (RFC 1918) IPv4 networks: everything but the internet, on most networks. */
+const PRIVATE_NETWORKS = '10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16'
 
 const dateTimeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
@@ -20,6 +23,7 @@ export function LimitsPanel({ saved }: { saved: InventoryLimits }) {
   const [zipReserve, setZipReserve] = useState(String(saved.zipReserveGigabytes))
   const [bulkScan, setBulkScan] = useState(String(saved.bulkScanParallel))
   const [bulkRdpScan, setBulkRdpScan] = useState(String(saved.bulkRdpScanParallel))
+  const [networks, setNetworks] = useState(saved.connectionNetworks ?? '')
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [message, setMessage] = useState<{ kind: 'info' | 'error'; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -39,8 +43,10 @@ export function LimitsPanel({ saved }: { saved: InventoryLimits }) {
         zipReserveGigabytes: Number(zipReserve),
         bulkScanParallel: Number(bulkScan),
         bulkRdpScanParallel: Number(bulkRdpScan),
+        connectionNetworks: networks.trim() === '' ? null : networks,
       })
       setInventoryLimits(next)
+      setNetworks(next.connectionNetworks ?? '')
       setSavedAt(next.updatedAtUtc)
       setMessage({ kind: 'info', text: 'Saved. They apply now.' })
     } catch (error) {
@@ -59,8 +65,8 @@ export function LimitsPanel({ saved }: { saved: InventoryLimits }) {
           Limits
         </h2>
         <p className={styles.hint}>
-          How much one host may hold, how scans pre-select the users they find, how many hosts a bulk scan runs at once, and the disk space
-          folder downloads leave free.
+          How much one host may hold, how scans pre-select the users they find, how many hosts a bulk scan runs at once, which connections
+          scans record, and the disk space folder downloads leave free.
           {savedAt ? ` Last saved ${dateTimeFormat.format(new Date(savedAt))}.` : ' Using the defaults.'}
         </p>
       </div>
@@ -126,6 +132,21 @@ export function LimitsPanel({ saved }: { saved: InventoryLimits }) {
           error={errors.bulkRdpScanParallel}
           hint={`On top of the SSH and RPC ones. Each signs in to a whole desktop session for a minute or two. Up to ${saved.ceilingBulkRdpScanParallel}.`}
         />
+        <div className={own.networks}>
+          <TextField
+            label="Record connections only to these networks"
+            value={networks}
+            onChange={(e) => setNetworks(e.target.value)}
+            placeholder="Every connection"
+            maxLength={2000}
+            spellCheck={false}
+            error={errors.connectionNetworks}
+            hint="For the dependency map: scans record connections to these networks only (CIDR, separated by commas), so servers on the internet are left out. Empty: every connection."
+          />
+          <Button type="button" size="sm" variant="secondary" onClick={() => setNetworks(PRIVATE_NETWORKS)}>
+            Private networks
+          </Button>
+        </div>
         <TextField
           label="Disk space to keep free when zipping (GB)"
           type="number"

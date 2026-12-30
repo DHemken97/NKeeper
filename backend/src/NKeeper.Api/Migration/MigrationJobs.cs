@@ -22,7 +22,8 @@ public sealed record MigrationJobView(string Id, string Guest, string Source, st
 /// <summary>Migrations running on the server (they go on if the browser closes), each visible only to the user who started it.</summary>
 public sealed class MigrationJobs(AuditLog audit, ILogger<MigrationJobs> logger)
 {
-    private static readonly TimeSpan KeepFinished = TimeSpan.FromHours(2);
+    /// <summary>How long a finished migration's steps can still be looked at (until the server restarts).</summary>
+    private static readonly TimeSpan KeepFinished = TimeSpan.FromDays(7);
 
     private readonly ConcurrentDictionary<string, MigrationJob> _jobs = new(StringComparer.Ordinal);
 
@@ -125,10 +126,12 @@ internal sealed partial class MigrationJob(
                             failedFlushes.Add(step.Args["wwid"]);
                         }
 
+                        logger.LogWarning(ex, "Migration {Id} of {Guest}: the tidying-up step “{Step}” failed", Id, mover.GuestName, step.Title);
                         Set(i, "warning", message);
                         continue;
                     }
 
+                    logger.LogWarning(ex, "Migration {Id} of {Guest}: the step “{Step}” failed, so it is being put back", Id, mover.GuestName, step.Title);
                     Set(i, "failed", message);
                     await RollBackAsync(changed, message);
                     return;
@@ -174,6 +177,7 @@ internal sealed partial class MigrationJob(
 #pragma warning restore CA1031
             {
                 var message = ex is SessionException ? ex.Message : $"{ex.GetType().Name}: {ex.Message}";
+                logger.LogError(ex, "Migration {Id} of {Guest}: putting back “{Step}” failed", Id, mover.GuestName, step.Title);
                 Set(i, "undoFailed", message);
                 failures.Add($"{step.Title}: {message}");
             }

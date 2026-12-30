@@ -60,7 +60,7 @@ internal static class ImpacketHelper
         JsonElement root;
         try
         {
-            root = JsonDocument.Parse(output).RootElement;
+            root = JsonElement.Parse(output);
         }
         catch (JsonException)
         {

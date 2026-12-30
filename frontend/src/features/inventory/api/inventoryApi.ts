@@ -2,6 +2,7 @@ import { api } from '../../../lib/api'
 import type {
   BulkHostUpdateInput,
   Host,
+  HostConnection,
   HostImportInput,
   HostImportResult,
   HostInput,
@@ -46,6 +47,14 @@ export const healthApi = {
   list: (signal?: AbortSignal) => api.get<ServiceCheck[]>('/api/health', { signal }),
   /** Check one host's services now. */
   check: (hostId: string) => api.post<ServiceCheck[]>(`/api/health/hosts/${hostId}/check`),
+}
+
+/** The outgoing connections internal scans recorded: the dependency map. */
+export const connectionsApi = {
+  /** Every recorded connection of the hosts the user can see. */
+  list: (signal?: AbortSignal) => api.get<HostConnection[]>('/api/connections', { signal }),
+  /** Forget a host's recorded connections. Needs Manage access. */
+  forget: (hostId: string) => api.delete(`/api/hosts/${hostId}/connections`),
 }
 
 /** Network (subnet) scans, run on the server. Administrators only. */

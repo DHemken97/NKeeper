@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { Button } from '../../../components/ui/Button'
-import { apiWebSocketUrl } from '../../../lib/api'
+import { api, ApiError, apiWebSocketUrl } from '../../../lib/api'
 import Guacamole from '../../../vendor/guacamole-common-js/guacamole.js'
 import { describeDesktopStatus } from '../desktopStatus'
 import { toggleFullscreen } from '../fullscreen'
@@ -25,6 +25,8 @@ const KEYSYM_CONTROL_LEFT = 0xffe3
 const KEYSYM_ALT_LEFT = 0xffe9
 const KEYSYM_DELETE = 0xffff
 const RESIZE_DEBOUNCE_MS = 250
+/** The server's limit for one file (RdpDrive.MaxFileBytes). */
+const MAX_UPLOAD_BYTES = 2 * 1024 ** 3
 
 // @types/guacamole-common-js describes 1.5; these 1.6 runtime APIs are missing or marked abstract there.
 const TunnelBase = Guacamole.Tunnel as unknown as new () => InstanceType<typeof Guacamole.Tunnel> & { setState: (state: number) => void }
@@ -59,6 +61,12 @@ export function DesktopSession({ session, active, onShowHost, onEnded }: Desktop
   const requestRef = useRef(session.request)
   const [phase, setPhase] = useState<SessionPhase>({ kind: 'connecting' })
   const [attempt, setAttempt] = useState(0)
+  const [uploadId, setUploadId] = useState<string | null>(null)
+  const [uploading, setUploading] = useState(false)
+  const [uploadNotice, setUploadNotice] = useState<{ text: string; error: boolean } | null>(null)
+  const uploadInputRef = useRef<HTMLInputElement>(null)
+  /** Aborted when this connection ends, and its uploads with it. */
+  const uploadAbortRef = useRef<AbortController | null>(null)
   const onEndedRef = useRef(onEnded)
   useEffect(() => {
     onEndedRef.current = onEnded
@@ -73,9 +81,12 @@ export function DesktopSession({ session, active, onShowHost, onEnded }: Desktop
     let client: GuacamoleClient | null = null
     let failed = false
     let finished = false
+    const uploads = new AbortController()
+    uploadAbortRef.current = uploads
 
     const fail = (message: string, code?: string) => {
       failed = true
+      uploads.abort()
       setPhase((current) => ({ kind: 'ended', message, code, target: current.target }))
     }
 
@@ -195,6 +206,8 @@ export function DesktopSession({ session, active, onShowHost, onEnded }: Desktop
           setPhase((current) => ({ kind: 'hostKey', prompt: message, target: current.target }))
           break
         case 'connected':
+          setUploadId(message.uploadId ?? null)
+          setUploadNotice(null)
           setPhase({ kind: 'connected', target: message.target })
           startClient()
           break
@@ -225,6 +238,7 @@ export function DesktopSession({ session, active, onShowHost, onEnded }: Desktop
     observer.observe(viewport)
 
     return () => {
+      uploads.abort()
       observer.disconnect()
       window.clearTimeout(resizeTimer)
       socket.onclose = null
@@ -286,6 +300,45 @@ export function DesktopSession({ session, active, onShowHost, onEnded }: Desktop
     viewportRef.current?.focus()
   }
 
+  /** Puts files on the session's temporary drive, one request each so the size limit is per file. */
+  async function upload(files: File[]) {
+    const abort = uploadAbortRef.current
+    if (!uploadId || !abort || files.length === 0) {
+      return
+    }
+    viewportRef.current?.focus()
+    const tooBig = files.find((file) => file.size > MAX_UPLOAD_BYTES)
+    if (tooBig) {
+      setUploadNotice({ text: `${tooBig.name} is over the 2 GB limit.`, error: true })
+      return
+    }
+
+    setUploading(true)
+    try {
+      let done = { name: '', folder: '' }
+      for (const [index, file] of files.entries()) {
+        setUploadNotice({ text: `Uploading ${file.name}${files.length > 1 ? ` (${index + 1} of ${files.length})` : ''}…`, error: false })
+        const form = new FormData()
+        form.append('file', file)
+        done = await api.post<{ name: string; folder: string }>(`/api/rdp/files/${uploadId}`, { body: form, signal: abort.signal })
+      }
+      setUploadNotice({ text: `${files.length === 1 ? done.name : `${files.length} files`} uploaded to ${done.folder}`, error: false })
+    } catch (error) {
+      if (!abort.signal.aborted) {
+        setUploadNotice({ text: error instanceof ApiError ? error.message : 'The upload failed.', error: true })
+      }
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  function chooseFiles(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files ?? [])
+    // Choosing the same file again must count as a change.
+    event.target.value = ''
+    void upload(files)
+  }
+
   async function showFullscreen() {
     // Chromium can then capture keys like Win, Alt+Tab and Esc for the remote desktop.
     await toggleFullscreen(areaRef.current)
@@ -309,6 +362,37 @@ export function DesktopSession({ session, active, onShowHost, onEnded }: Desktop
         ) : null}
         {phase.kind === 'connected' ? (
           <>
+            {uploadNotice ? (
+              <span
+                className={`${styles.uploadNotice} ${uploadNotice.error ? styles.uploadFailed : ''}`}
+                title={
+                  uploadNotice.error || uploading
+                    ? uploadNotice.text
+                    : `${uploadNotice.text}\nOn the remote computer, open This PC ▸ NKeeper on NKeeper (F5 refreshes it). Copy what you want to keep: the drive is deleted when this session ends.`
+                }
+              >
+                {uploadNotice.text}
+              </span>
+            ) : null}
+            {protocol === 'rdp' ? (
+              <>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  loading={uploading}
+                  disabled={uploading || !uploadId}
+                  title={
+                    uploadId
+                      ? 'Puts files on a temporary drive, NKeeper, on the remote computer. It’s deleted when this session ends.'
+                      : 'Uploads aren’t set up on this NKeeper server (Guacd__DriveDirectory).'
+                  }
+                  onClick={() => uploadInputRef.current?.click()}
+                >
+                  Upload file
+                </Button>
+                <input ref={uploadInputRef} type="file" multiple hidden onChange={chooseFiles} aria-label="Files to upload" />
+              </>
+            ) : null}
             <Button variant="ghost" size="sm" onClick={sendCtrlAltDel}>
               Ctrl+Alt+Del
             </Button>

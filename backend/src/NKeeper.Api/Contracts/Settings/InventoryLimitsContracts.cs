@@ -12,6 +12,7 @@ public sealed record InventoryLimitsResponse(
     int ZipReserveGigabytes,
     int BulkScanParallel,
     int BulkRdpScanParallel,
+    string? ConnectionNetworks,
     DateTimeOffset? UpdatedAtUtc)
 {
     public int CeilingServices => InventoryLimits.CeilingServices;
@@ -30,10 +31,10 @@ public sealed record InventoryLimitsResponse(
 
     public static InventoryLimitsResponse From(InventoryLimits limits) =>
         new(limits.MaxServicesPerHost, limits.MaxCredentialsPerHost, limits.MaxTagsPerHost, limits.ScanUsersPreselectedUpTo, limits.ZipReserveGigabytes,
-            limits.BulkScanParallel, limits.BulkRdpScanParallel, limits.UpdatedAtUtc);
+            limits.BulkScanParallel, limits.BulkRdpScanParallel, limits.ConnectionNetworks, limits.UpdatedAtUtc);
 }
 
-public sealed record InventoryLimitsRequest
+public sealed record InventoryLimitsRequest : IValidatableObject
 {
     [Range(1, InventoryLimits.CeilingServices, ErrorMessage = "Between 1 and 1000 services.")]
     public int MaxServicesPerHost { get; init; } = InventoryLimits.DefaultMaxServicesPerHost;
@@ -57,4 +58,19 @@ public sealed record InventoryLimitsRequest
 
     [Range(1, InventoryLimits.CeilingBulkRdpScanParallel, ErrorMessage = "Between 1 and 16 hosts.")]
     public int BulkRdpScanParallel { get; init; } = InventoryLimits.DefaultBulkRdpScanParallel;
+
+    /// <summary>
+    /// The networks whose connections scans record, in CIDR form, separated by commas, spaces or new
+    /// lines (e.g. "10.0.0.0/8, 192.168.0.0/16"). Empty or null: every connection is recorded.
+    /// </summary>
+    [StringLength(InventoryLimits.ConnectionNetworksMaxLength, ErrorMessage = "Too long: list fewer networks.")]
+    public string? ConnectionNetworks { get; init; }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (!NKeeper.Api.Inventory.Scanning.ConnectionNetworks.TryParse(ConnectionNetworks, out _, out var error))
+        {
+            yield return new ValidationResult(error, [nameof(ConnectionNetworks)]);
+        }
+    }
 }

@@ -39,6 +39,12 @@ public sealed record KvmPowerRequest : KvmRequest
     public string Action { get; init; } = string.Empty;
 }
 
+/// <summary>Whether a libvirt VM starts when its host does.</summary>
+public sealed record KvmAutostartRequest : KvmRequest
+{
+    public bool Enabled { get; init; }
+}
+
 public sealed record HostKeyPromptResponse(string Algorithm, string Fingerprint);
 
 /// <summary>One VM as libvirt reports it (after a power action: its state then), or the SSH host key to trust first.</summary>
@@ -90,6 +96,27 @@ public sealed class KvmController(ConsoleSessionStore consoles, IOptions<CorsSet
                 .RecordAsync(new Auditing.AuditEntry("kvm.power", request.HostId, $"{request.Action} · VM {machine.Name}"));
             var after = (await KvmHost.ListAsync(client, cancellationToken)).Vms.FirstOrDefault(v => v.Id == machine.Id);
             return after ?? machine;
+        }, cancellationToken);
+
+    /// <summary>
+    /// Sets whether a libvirt VM starts when its host does (<c>virsh autostart</c>); answers with the
+    /// VM as it is then. One already set that way is left as it is.
+    /// </summary>
+    [HttpPost("api/kvm/autostart")]
+    [ProducesResponseType<VirtualMachineResponse>(StatusCodes.Status200OK)]
+    public Task<ActionResult<VirtualMachineResponse>> Autostart(KvmAutostartRequest request, CancellationToken cancellationToken) =>
+        WithVirtualMachineAsync(request, async (client, machine) =>
+        {
+            if (machine.Autostart == request.Enabled)
+            {
+                return machine;
+            }
+
+            await KvmHost.SetAutostartAsync(client, Guid.Parse(machine.Id), request.Enabled, cancellationToken);
+            await HttpContext.RequestServices.GetRequiredService<Auditing.AuditLog>()
+                .RecordAsync(new Auditing.AuditEntry("kvm.autostart", request.HostId, $"{(request.Enabled ? "on" : "off")} · VM {machine.Name}"));
+            var after = (await KvmHost.ListAsync(client, cancellationToken)).Vms.FirstOrDefault(v => v.Id == machine.Id);
+            return after ?? machine with { Autostart = request.Enabled };
         }, cancellationToken);
 
     /// <summary>Connects, finds the libvirt VM the request names, and runs <paramref name="action"/> on it.</summary>

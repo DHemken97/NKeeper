@@ -2,7 +2,7 @@ namespace NKeeper.Api.Desktop;
 
 /// <summary>
 /// Decides which browser instructions reach guacd: input, display and text clipboard only.
-/// File uploads, audio input, argument changes and anything unknown are dropped. Stream data
+/// File uploads (which go through RdpFilesController instead), audio input, argument changes and anything unknown are dropped. Stream data
 /// (blob/end) is accepted solely for clipboard streams the browser opened, up to a size cap.
 /// One instance per session (it tracks open clipboard streams).
 /// </summary>

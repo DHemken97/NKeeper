@@ -110,6 +110,20 @@ public sealed class VmMigrationTests(PostgresServerFixture postgres, MigrationHo
     }
 
     [Fact]
+    public async Task Plan_IsBlocked_ByABridgeTheNewHostDoesntHave()
+    {
+        var file = $"/var/lib/fake-virsh/{MigrationHostsFixture.VmUuid}.xml";
+        await MigrationHostsFixture.ExecAsync(kvm.Source,
+            $"sed -i \"/<\\/devices>/i <interface type='bridge'><mac address='52:54:00:00:00:09'/><source bridge='brMissing'/></interface>\" {file}"
+            + $" && sed -i \"/<\\/devices>/i <interface type='bridge'><source bridge='lo'/></interface>\" {file}");
+
+        var plan = await PlanAsync(new MigrationOptions());
+
+        var blocker = Assert.Single(plan.Blockers);
+        Assert.Equal("“web” plugs its network card 52:54:00:00:00:09 in to bridge brMissing, which kvm-b doesn't have. Create the bridge on kvm-b, on the same network, first.", blocker);
+    }
+
+    [Fact]
     public async Task ALocalDisk_IsCopiedThroughNKeeper_AndTheOldCopyDeleted_WhenAsked()
     {
         _vm = MigrationHostsFixture.LocalVmUuid;

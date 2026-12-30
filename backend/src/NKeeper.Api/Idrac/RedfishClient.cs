@@ -160,12 +160,12 @@ internal sealed class RedfishClient : IDisposable
         var text = await response.Content.ReadAsStringAsync(cancellationToken);
         if (string.IsNullOrWhiteSpace(text))
         {
-            return JsonDocument.Parse("{}").RootElement;
+            return JsonElement.Parse("{}");
         }
 
         try
         {
-            return JsonDocument.Parse(text).RootElement;
+            return JsonElement.Parse(text);
         }
         catch (JsonException)
         {
@@ -174,7 +174,7 @@ internal sealed class RedfishClient : IDisposable
                 throw new SessionException(SessionErrorCodes.ConnectionFailed, "The iDRAC's answer wasn't Redfish JSON. Is this an iDRAC (or another Redfish BMC)?");
             }
 
-            return JsonDocument.Parse("{}").RootElement;
+            return JsonElement.Parse("{}");
         }
     }
 }

@@ -373,12 +373,18 @@ internal sealed class RdpCollection(IOptions<GuacdSettings> guacd, TrustedKeySto
             connection.WriteAsync(GuacamoleInstruction.Encode("key", GuacdConnection.Invariant(keysym), pressed ? "1" : "0"), cancellationToken);
     }
 
-    /// <summary>Throws the reader's failure, if it has stopped.</summary>
+    /// <summary>Throws the reader's failure, if it has stopped; guacd dropping the connection is a failed session, not a server error.</summary>
     private static void Fail(Task reader, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (reader.IsCompleted)
         {
+            if (reader.Exception?.InnerException is { } lost && lost is IOException or System.Net.Sockets.SocketException or ObjectDisposedException)
+            {
+                var why = (lost.InnerException ?? lost).Message.TrimEnd('.');
+                throw new SessionException(SessionErrorCodes.ConnectionFailed, $"The Remote Desktop connection ended before the collection finished ({why}).", lost);
+            }
+
             reader.GetAwaiter().GetResult();
             throw new SessionException(SessionErrorCodes.ConnectionFailed, "The Remote Desktop connection ended before the collection finished.");
         }

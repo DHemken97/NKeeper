@@ -24,7 +24,7 @@ export const WEB_PROTOCOLS = new Set<ServiceProtocol>(['Http', 'Https', 'Proxmox
 export type IdracMode = 'console' | 'overview' | 'racadm'
 
 /** What a connection opens: an iDRAC's console, status or RACADM, SSH tools, or an RPC service's event logs. */
-export type ConnectMode = IdracMode | 'files' | 'storage' | 'eventlog' | 'journal' | 'selinux'
+export type ConnectMode = IdracMode | 'files' | 'storage' | 'eventlog' | 'journal' | 'selinux' | 'connections'
 
 /**
  * Services that open a tool rather than a plain client session: a KVM host's VM list, and SQL Server.
@@ -84,7 +84,7 @@ export interface GuestActions {
 }
 
 /** What Tasks ▸ Proxmox (or KVM) can do to a VM or container. */
-export type GuestTask = 'migrate' | 'shutdown' | 'reboot' | 'pause' | 'hibernate' | 'stop' | 'reset' | 'resume' | 'start'
+export type GuestTask = 'migrate' | 'shutdown' | 'reboot' | 'pause' | 'hibernate' | 'stop' | 'reset' | 'resume' | 'start' | 'autostart'
 
 /** Each task's menu label, and whether it loses unsaved work (it asks with a red button). */
 export const GUEST_TASKS: Record<GuestTask, { label: string; danger?: boolean }> = {
@@ -97,6 +97,7 @@ export const GUEST_TASKS: Record<GuestTask, { label: string; danger?: boolean }>
   reset: { label: 'Reset', danger: true },
   resume: { label: 'Resume' },
   start: { label: 'Start' },
+  autostart: { label: 'Autostart' },
 }
 
 /**
@@ -142,7 +143,7 @@ function guestTaskEntries(host: Host, actions: Pick<HostMenuActions, 'guests'>):
     })
   const entry = (task: GuestTask): MenuEntry => ({
     kind: 'item',
-    label: task === 'migrate' ? 'Migrate…' : GUEST_TASKS[task].label,
+    label: task === 'migrate' || task === 'autostart' ? `${GUEST_TASKS[task].label}…` : GUEST_TASKS[task].label,
     submenu: logins(task),
   })
   return [
@@ -157,6 +158,8 @@ function guestTaskEntries(host: Host, actions: Pick<HostMenuActions, 'guests'>):
         { kind: 'separator' },
         entry('resume'),
         entry('start'),
+        { kind: 'separator' },
+        entry('autostart'),
       ],
     },
   ]
@@ -318,7 +321,7 @@ function sshToolEntries(host: Host, actions: Pick<HostMenuActions, 'connect' | '
     return []
   }
   // Each tool is offered on the services that have it turned on.
-  const entry = (mode: 'files' | 'storage' | 'journal' | 'selinux', label: string, detail: string): MenuEntry[] => {
+  const entry = (mode: 'files' | 'storage' | 'journal' | 'selinux' | 'connections', label: string, detail: string): MenuEntry[] => {
     const offering = ssh.filter(({ service }) => hasTool(service, mode))
     if (offering.length === 0) {
       return []
@@ -340,6 +343,7 @@ function sshToolEntries(host: Host, actions: Pick<HostMenuActions, 'connect' | '
     ...entry('storage', 'Storage', 'iSCSI · multipath · DRBD'),
     ...entry('journal', 'Journal', 'journalctl'),
     ...entry('selinux', 'SELinux', 'Policies · blocks'),
+    ...entry('connections', 'Connection Monitor', 'ss'),
   ]
 }
 

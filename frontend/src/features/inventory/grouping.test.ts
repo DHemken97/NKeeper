@@ -194,6 +194,58 @@ describe('search', () => {
   })
 })
 
+describe('search by field', () => {
+  const kvm = host('build-kvma', [t('role', 'ofs'), t('cluster', 'kvm')], {
+    hostname: 'node7-kvma.corp.example',
+    ipAddress: '10.0.1.27',
+    macAddress: 'AA:BB:CC:00:11:22',
+    description: 'Lab box',
+    protocols: ['Ssh'],
+  })
+  const other = host('web01', [t('role', 'web')], { hostname: 'web01.corp.example', ipAddress: '10.0.2.5', description: 'runs -kvma jobs' })
+
+  const matches = (query: string) => [kvm, other].filter((h) => matchesSearch(h, parseSearch(query))).map((h) => h.name)
+
+  it('matches plain text, dashes included, in any field', () => {
+    expect(matches('-KVMA')).toEqual(['build-kvma', 'web01'])
+  })
+
+  it('limits a term to the field it names, whatever the case', () => {
+    expect(matches('Hostname:-KVMA')).toEqual(['build-kvma'])
+    expect(matches('description:-kvma')).toEqual(['web01'])
+    expect(matches('ip:10.0.1.')).toEqual(['build-kvma'])
+    expect(matches('name:web')).toEqual(['web01'])
+  })
+
+  it('needs every term, so a field can be given more than once', () => {
+    expect(matches('Hostname:-kvma tag:ofs tag:kvm ip:10.0.1.')).toEqual(['build-kvma'])
+    expect(matches('Hostname:-kvma tag:ofs tag:web')).toEqual([])
+  })
+
+  it('matches tags by name, value or both', () => {
+    expect(matches('tag:cluster')).toEqual(['build-kvma'])
+    expect(matches('tag:role:web')).toEqual(['web01'])
+    expect(matches('tag:"role: ofs"')).toEqual(['build-kvma'])
+  })
+
+  it('matches MAC addresses with any separators, ports exactly, and an empty field as "has one"', () => {
+    expect(matches('mac:aabbcc')).toEqual(['build-kvma'])
+    expect(matches('mac:cc-00-11')).toEqual(['build-kvma'])
+    expect(matches('port:22')).toEqual(['build-kvma'])
+    expect(matches('port:2')).toEqual([])
+    expect(matches('service:ssh')).toEqual(['build-kvma'])
+    expect(matches('mac:')).toEqual(['build-kvma'])
+  })
+
+  it('keeps other names as tags, and writes tags named like a field so they still find the tag', () => {
+    expect(parseSearch('role:ofs')).toEqual([{ kind: 'tag', name: 'role', value: 'ofs' }])
+    const tagged = host('a', [t('ip', 'reserved')])
+    expect(tagSearchTerm('ip', 'reserved')).toBe('tag:"ip: reserved"')
+    expect(matchesSearch(tagged, parseSearch(tagSearchTerm('ip', 'reserved')))).toBe(true)
+    expect(matchesSearch(tagged, parseSearch('ip:reserved'))).toBe(false)
+  })
+})
+
 describe('tagNames', () => {
   it('lists distinct names, first spelling wins', () => {
     expect(tagNames([host('a', [t('Site', 'x'), t('env')]), host('b', [t('site', 'y')])])).toEqual(['env', 'Site'])

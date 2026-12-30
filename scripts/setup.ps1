@@ -682,8 +682,8 @@ $variables
       <webSocket enabled="true" />
       <security>
         <requestFiltering removeServerHeader="true">
-          <!-- Uploads through web sessions (1 GB). -->
-          <requestLimits maxAllowedContentLength="1073741824" />
+          <!-- Uploads over SFTP, to RDP sessions (2 GB a file) and through web sessions. -->
+          <requestLimits maxAllowedContentLength="2202009600" />
         </requestFiltering>
       </security>
       <httpProtocol>
@@ -709,11 +709,16 @@ function Install-Iis {
     $site = Build-NKeeper
     $thumbprint = Get-Certificate (Get-State)
 
+    # Files uploaded to RDP sessions: the API writes them here, and guacd's container reads them.
+    $rdpDrives = Join-Path $DataDir 'rdp-drives'
+    New-Item -ItemType Directory -Force $rdpDrives | Out-Null
+    $guacdDrives = '/var/lib/nkeeper-rdp'
+
     $guacd = $false
     if (-not $NoGuacd -and (Initialize-Docker -Optional)) {
         Write-Step 'Starting guacd (for RDP and VNC) in Docker on 127.0.0.1:4822'
         $null = Invoke-Quiet { docker rm -f nkeeper-guacd }
-        Invoke-Native 'Starting guacd' { docker run -d --name nkeeper-guacd --restart unless-stopped -p 127.0.0.1:4822:4822 --cap-drop ALL --security-opt no-new-privileges $GuacdImage | Out-Null }
+        Invoke-Native 'Starting guacd' { docker run -d --name nkeeper-guacd --restart unless-stopped -p 127.0.0.1:4822:4822 --cap-drop ALL --security-opt no-new-privileges --mount "type=bind,source=$rdpDrives,target=$guacdDrives,readonly" $GuacdImage | Out-Null }
         $guacd = $true
     } elseif (-not $NoGuacd) {
         Write-Warn "Docker Desktop isn't available, so guacd isn't running: RDP and VNC sessions won't work. Install Docker Desktop and run this script again to add them."
@@ -746,6 +751,10 @@ function Install-Iis {
     }
     $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule("IIS AppPool\$PoolName", 'Modify', $inherit, 'None', 'Allow')))
     Set-Acl -Path $diagnostics -AclObject $acl
+    # RDP uploads: also readable by whoever runs Docker Desktop, which reads them for guacd.
+    $me = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+    $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($me, 'ReadAndExecute', $inherit, 'None', 'Allow')))
+    Set-Acl -Path $rdpDrives -AclObject $acl
 
     $environment = @{
         ASPNETCORE_ENVIRONMENT = 'Production'
@@ -754,6 +763,8 @@ function Install-Iis {
         Diagnostics__Directory = $diagnostics
         Guacd__Host = '127.0.0.1'
         Guacd__Port = '4822'
+        Guacd__DriveDirectory = $rdpDrives
+        Guacd__DrivePath = $guacdDrives
         WebProxy__BaseDomain = "$WebDomain"
         DOTNET_CLI_TELEMETRY_OPTOUT = '1'
     }

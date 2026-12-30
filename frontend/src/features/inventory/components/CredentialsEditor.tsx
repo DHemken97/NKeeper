@@ -125,6 +125,29 @@ export function CredentialsEditor({ value, onChange, errors, services = [] }: Cr
                     />
                   ) : null}
                 </div>
+                <div className={styles.secret}>
+                  <PasswordField
+                    label="Sudo password"
+                    value={credential.sudoPassword}
+                    onChange={(e) => update(credential.key, { sudoPassword: e.target.value })}
+                    error={field('sudoPassword')}
+                    hint={
+                      credential.hasSudoPassword && !credential.clearSudoPassword
+                        ? 'Stored. Leave empty to keep it.'
+                        : 'Optional. Only if sudo’s password isn’t the login password (e.g. with an SSH key). NKeeper’s tools use it to run as root, for people who may manage this host; terminals never do.'
+                    }
+                    disabled={credential.clearSudoPassword}
+                    maxLength={1024}
+                    autoComplete="new-password"
+                  />
+                  {credential.hasSudoPassword ? (
+                    <Checkbox
+                      label="Remove stored sudo password"
+                      checked={credential.clearSudoPassword}
+                      onChange={(e) => update(credential.key, { clearSudoPassword: e.target.checked, sudoPassword: '' })}
+                    />
+                  ) : null}
+                </div>
                 <fieldset className={`${styles.full} ${styles.useWith}`}>
                   <legend className={styles.useWithLegend}>Use with</legend>
                   <Checkbox

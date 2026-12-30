@@ -167,6 +167,31 @@ public sealed class KvmTests(PostgresServerFixture postgres, SshServerFixture ss
         Assert.Equal("running", answer.GetProperty("vm").GetProperty("state").GetString());
     }
 
+    [Fact]
+    public async Task Autostart_IsListed_AndSetWithVirsh()
+    {
+        var host = await CreateTrustedHostAsync();
+        var request = (bool enabled) => new { hostId = host.Id, serviceIndex = 0, credentialId = host.Credentials[0].Id, vm = StoppedVm, enabled };
+
+        var listed = await PostAsync("/api/kvm/vms", new { hostId = host.Id, serviceIndex = 0, credentialId = host.Credentials[0].Id });
+        var autostart = listed.GetProperty("vms").EnumerateArray().ToDictionary(v => v.GetProperty("id").GetString()!, v => v.GetProperty("autostart").GetBoolean());
+        Assert.True(autostart[RunningVm.ToString()]);
+        Assert.False(autostart[StoppedVm.ToString()]);
+
+        var on = await PostAsync("/api/kvm/autostart", request(true));
+        Assert.True(on.GetProperty("vm").GetProperty("autostart").GetBoolean());
+        Assert.Equal($"autostart {StoppedVm}", (await ssh.VirshPowerLogAsync()).Last());
+
+        // Already on: nothing to run.
+        var before = (await ssh.VirshPowerLogAsync()).Length;
+        await PostAsync("/api/kvm/autostart", request(true));
+        Assert.Equal(before, (await ssh.VirshPowerLogAsync()).Length);
+
+        var off = await PostAsync("/api/kvm/autostart", request(false));
+        Assert.False(off.GetProperty("vm").GetProperty("autostart").GetBoolean());
+        Assert.Equal($"autostart --disable {StoppedVm}", (await ssh.VirshPowerLogAsync()).Last());
+    }
+
     [Theory]
     [InlineData("start", "running")]
     [InlineData("shutdown", "shut off")]

@@ -96,7 +96,7 @@ export interface HostService {
 }
 
 /** A tool that can be turned on and off for a service. */
-export type ServiceTool = 'files' | 'storage' | 'journal' | 'selinux' | 'eventlog'
+export type ServiceTool = 'files' | 'storage' | 'journal' | 'selinux' | 'connections' | 'eventlog'
 
 /** The tools of each type of service, as the editor offers them. */
 export const SERVICE_TOOLS: Partial<Record<ServiceProtocol, { tool: ServiceTool; label: string }[]>> = {
@@ -105,6 +105,7 @@ export const SERVICE_TOOLS: Partial<Record<ServiceProtocol, { tool: ServiceTool;
     { tool: 'storage', label: 'Storage' },
     { tool: 'journal', label: 'Journal' },
     { tool: 'selinux', label: 'SELinux' },
+    { tool: 'connections', label: 'Connection Monitor' },
   ],
   Rpc: [{ tool: 'eventlog', label: 'Event Log Viewer' }],
 }
@@ -123,6 +124,8 @@ export interface HostCredential {
   notes: string | null
   hasPassword: boolean
   hasPrivateKey: boolean
+  /** Whether it has a separate password for sudo (absent from older servers). */
+  hasSudoPassword?: boolean
   /** The services (their IDs) this credential is used with; null or absent for all of them. */
   serviceIds?: string[] | null
 }
@@ -192,6 +195,8 @@ export interface HostCredentialInput {
   clearPassword?: boolean
   privateKey?: string
   clearPrivateKey?: boolean
+  sudoPassword?: string
+  clearSudoPassword?: boolean
   /** New credential starting from another credential's stored secrets (cloning a host). */
   copyFromCredentialId?: string
   /** The services (positions in the request's list) it's used with; null for all of them. */
@@ -452,6 +457,39 @@ export interface ScanFindings {
   memoryMiB: number | null
   /** Internal scans of physical hardware: the serial number. */
   serialNumber: string | null
+  /** Internal scans of Linux hosts: outgoing connections found (the host's, and its guests'), as recorded. */
+  connections?: ScannedConnection[]
+  /** Internal scans of Linux hosts: connections to addresses outside Settings ▸ Limits' networks, not recorded. */
+  connectionsOutsideNetworks?: number
+}
+
+/** An outgoing connection a scan found, and the host it was recorded on. */
+export interface ScannedConnection {
+  /** The guest that made it; null for the scanned host. */
+  virtualMachineId: string | null
+  targetAddress: string
+  port: number
+  transport: 'tcp' | 'udp'
+  /** "socket": open during the scan; "capture": seen starting while the scan watched. */
+  method: 'socket' | 'capture'
+  service: string | null
+  /** The host it was recorded on; null when it wasn't (a guest NKeeper doesn't have). */
+  hostId: string | null
+  hostName: string | null
+}
+
+/** An outgoing connection a host was seen making, as scans recorded it (the dependency map). */
+export interface HostConnection {
+  /** The host that made it (the client). */
+  hostId: string
+  targetAddress: string
+  port: number
+  transport: 'tcp' | 'udp'
+  service: string | null
+  firstSeenUtc: string
+  lastSeenUtc: string
+  /** How many scans saw it. */
+  timesSeen: number
 }
 
 /** Where a VM runs, as a scan of its hypervisor found it. */
@@ -471,6 +509,9 @@ export interface ScanResponse {
 }
 
 /** How an internal scan logs in: a saved credential, or a one-off username and password. */
+/** How long an internal scan of a Linux host watches for new outgoing connections, unless told otherwise. */
+export const DEFAULT_CAPTURE_SECONDS = 20
+
 export interface InternalScanLogin {
   serviceIndex: number
   credentialId?: string
@@ -478,6 +519,8 @@ export interface InternalScanLogin {
   password?: string
   /** RPC (Windows) scans only. */
   domain?: string
+  /** Linux scans: seconds to watch for new outgoing connections (0: only those open during the scan). */
+  connectionCaptureSeconds?: number
 }
 
 /**
@@ -517,6 +560,8 @@ export interface BulkCredentialUpdate extends BulkCredentialMatch {
   clearPassword?: boolean
   privateKey?: string
   clearPrivateKey?: boolean
+  sudoPassword?: string
+  clearSudoPassword?: boolean
 }
 
 /** A network the NKeeper server is on, suggested as a network scan's target. */

@@ -14,12 +14,16 @@ public sealed class HostKeyTrustRequiredException(string algorithm, string finge
 /// <summary>An SSH client that also closes the jump-host tunnel it was opened through.</summary>
 internal sealed class TunneledSshClient(Renci.SshNet.ConnectionInfo info, JumpTunnel tunnel) : SshClient(info)
 {
+    /// <summary>Whether its <see cref="HostCommand"/>s need the credential's password for sudo; null when there's none.</summary>
+    public SudoAccess? Sudo { get; init; }
+
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
         if (disposing)
         {
             tunnel.Dispose();
+            Sudo?.Dispose();
         }
     }
 }
@@ -53,7 +57,13 @@ internal static class SshCommandConnection
     /// </summary>
     public static Task<SshClient> ConnectAsync(
         SessionTarget target, string? trustFingerprint, Guid userId, TrustedKeyStore trustedKeys, CancellationToken cancellationToken) =>
-        ConnectAsync<SshClient>(target, trustFingerprint, userId, trustedKeys, (info, tunnel) => new TunneledSshClient(info, tunnel), cancellationToken);
+        ConnectAsync<SshClient>(
+            target,
+            trustFingerprint,
+            userId,
+            trustedKeys,
+            (info, tunnel) => new TunneledSshClient(info, tunnel) { Sudo = target.SudoPassword is { } password ? new SudoAccess(password) : null },
+            cancellationToken);
 
     /// <summary>The same, for file transfers.</summary>
     public static Task<SftpClient> ConnectSftpAsync(

@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Options;
 using NKeeper.Api.Configuration;
 
@@ -45,7 +46,7 @@ public sealed record DiagnosticsStatus(
 /// Nothing here may ever break what's being recorded, so failures only show on the Settings page.
 /// It can't log them either: logging is one of its sources.
 /// </summary>
-public sealed class DiagnosticsLog : IDisposable
+public sealed partial class DiagnosticsLog : IDisposable
 {
     public const int MinMegabytes = 20;
     public const int CeilingMegabytes = 10_240;
@@ -107,13 +108,34 @@ public sealed class DiagnosticsLog : IDisposable
         }
     }
 
+    /// <summary>
+    /// What kind of failure an exception chain ("Type: message ---> Type: message") is, for its
+    /// fingerprint: every type in it, and the innermost one's error code when it starts with one
+    /// (a Postgres SQLSTATE such as 23505, or ORA-01013), so that a duplicate key and a missing
+    /// foreign key, both a DbUpdateException, aren't counted as one.
+    /// </summary>
+    internal static string? ExceptionKind(string? exception)
+    {
+        if (exception is null)
+        {
+            return null;
+        }
+
+        var parts = exception.Split(" ---> ").Select(p => p.Split(':', 2)).ToList();
+        var code = parts[^1] is [_, var text] && ErrorCode().Match(text.TrimStart()) is { Success: true } match ? match.Value : null;
+        return string.Join(" > ", parts.Select(p => p[0].Trim())) + (code is null ? "" : $" {code}");
+    }
+
+    [GeneratedRegex(@"^(?:[0-9A-Z]{5}(?=:)|ORA-\d{5})")]
+    private static partial Regex ErrorCode();
+
     /// <summary>Records an error, once a day however often it repeats; <see cref="FlushRepeats"/> adds the counts.</summary>
     /// <param name="area">Where it comes from: a log category, or "browser". Never free text.</param>
     /// <param name="message">Must be redacted already, or a message template.</param>
     internal void RecordError(string area, string level, string message, string? exception, string? stack, object? context = null)
     {
         var firstFrame = stack?.Split('\n', 2)[0];
-        var fingerprint = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{area}\n{message}\n{exception?.Split(':', 2)[0]}\n{firstFrame}")).AsSpan(0, 6));
+        var fingerprint = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{area}\n{message}\n{ExceptionKind(exception)}\n{firstFrame}")).AsSpan(0, 6));
         lock (_gate)
         {
             if (!_state.Enabled || _disposed)

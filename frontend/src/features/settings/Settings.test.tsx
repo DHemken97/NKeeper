@@ -235,7 +235,49 @@ describe('Settings: limits', () => {
     await user.click(panel.getByRole('button', { name: 'Save' }))
 
     expect(await panel.findByText('Saved. They apply now.')).toBeInTheDocument()
-    expect(puts).toEqual([{ maxServicesPerHost: 250, maxCredentialsPerHost: 100, maxTagsPerHost: 50, scanUsersPreselectedUpTo: 5, zipReserveGigabytes: 20, bulkScanParallel: 4, bulkRdpScanParallel: 2 }])
+    expect(puts).toEqual([
+      {
+        maxServicesPerHost: 250,
+        maxCredentialsPerHost: 100,
+        maxTagsPerHost: 50,
+        scanUsersPreselectedUpTo: 5,
+        zipReserveGigabytes: 20,
+        bulkScanParallel: 4,
+        bulkRdpScanParallel: 2,
+        connectionNetworks: null,
+      },
+    ])
+  })
+
+  it('sets the networks scans record connections to, and shows why an entry was refused', async () => {
+    const puts: Record<string, unknown>[] = []
+    mockFetch({
+      ...antiforgeryRoute,
+      'GET /api/admin/email': () => jsonResponse(200, savedEmail),
+      'GET /api/admin/zabbix': () => jsonResponse(200, { enabled: false, url: '', hasToken: false, trustedFingerprint: null, updatedAtUtc: null }),
+      'PUT /api/admin/limits': (_url, init) => {
+        const body = JSON.parse(String(init.body))
+        puts.push(body)
+        return String(body.connectionNetworks).includes('internet')
+          ? jsonResponse(400, { title: 'One or more validation errors occurred.', errors: { ConnectionNetworks: ['“internet” isn\'t a network.'] } })
+          : jsonResponse(200, { ...body, connectionNetworks: '10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16', updatedAtUtc: '2026-12-16T12:00:00Z' })
+      },
+    })
+    const user = renderPage()
+
+    const panel = within(await screen.findByRole('region', { name: 'Limits' }))
+    const field = panel.getByLabelText('Record connections only to these networks')
+    expect(field).toHaveValue('')
+
+    await user.type(field, 'internet')
+    await user.click(panel.getByRole('button', { name: 'Save' }))
+    expect(await panel.findByText('“internet” isn\'t a network.')).toBeInTheDocument()
+
+    await user.click(panel.getByRole('button', { name: 'Private networks' }))
+    expect(field).toHaveValue('10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16')
+    await user.click(panel.getByRole('button', { name: 'Save' }))
+    expect(await panel.findByText('Saved. They apply now.')).toBeInTheDocument()
+    expect(puts.map((p) => p.connectionNetworks)).toEqual(['internet', '10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16'])
   })
 })
 

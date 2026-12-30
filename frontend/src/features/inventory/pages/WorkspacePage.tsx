@@ -90,6 +90,7 @@ const StorageView = lazy(() => import('../../terminal/components/StorageView').t
 const EventLogView = lazy(() => import('../../terminal/components/EventLogView').then((m) => ({ default: m.EventLogView })))
 const JournalView = lazy(() => import('../../terminal/components/JournalView').then((m) => ({ default: m.JournalView })))
 const SelinuxView = lazy(() => import('../../terminal/components/SelinuxView').then((m) => ({ default: m.SelinuxView })))
+const ConnectionMonitorView = lazy(() => import('../../terminal/components/ConnectionMonitorView').then((m) => ({ default: m.ConnectionMonitorView })))
 const IdracView = lazy(() => import('../../terminal/components/IdracView').then((m) => ({ default: m.IdracView })))
 const DatabaseView = lazy(() => import('../../databases/components/DatabaseView').then((m) => ({ default: m.DatabaseView })))
 const RpcSession = lazy(() => import('../../terminal/components/RpcSession').then((m) => ({ default: m.RpcSession })))
@@ -122,7 +123,7 @@ function sessionProtocol(protocol: ServiceProtocol, mode?: OpenMode): RemoteSess
   if (mode === 'eventlog') {
     return 'eventlog'
   }
-  if (mode === 'journal' || mode === 'selinux') {
+  if (mode === 'journal' || mode === 'selinux' || mode === 'connections') {
     return mode
   }
   if (protocol === 'Idrac') {
@@ -483,7 +484,9 @@ export function WorkspacePage({ visible }: { visible: boolean }) {
               ? 'Journal'
               : mode === 'selinux'
                 ? 'SELinux'
-                : service.protocol === 'Ssms'
+                : mode === 'connections'
+                  ? 'Connection Monitor'
+                  : service.protocol === 'Ssms'
                   ? sqlInstanceLabel(service)
                   : service.protocol === 'Oracle'
                     ? oracleServiceLabel(service)
@@ -898,7 +901,7 @@ export function WorkspacePage({ visible }: { visible: boolean }) {
               }
             }}
             aria-keyshortcuts="Control+K /"
-            placeholder="Search, or env:prod site:&quot;DC A&quot;"
+            placeholder="Search, or hostname:web ip:10.0. env:prod"
             aria-label="Search hosts"
             spellCheck={false}
           />
@@ -1133,7 +1136,8 @@ export function WorkspacePage({ visible }: { visible: boolean }) {
                 <>
                   <p className={styles.stateTitle}>Select a host</p>
                   <p>
-                    Search by name, address or tag (<code>env:prod</code>), and group the tree by any tag, such as site then role.
+                    Search any field, or one: <code>hostname:-kvma tag:ofs ip:10.0.1.</code>. Tags too (<code>env:prod</code>). Group the tree by any
+                    tag, such as site then role.
                   </p>
                 </>
               )}
@@ -1177,6 +1181,8 @@ export function WorkspacePage({ visible }: { visible: boolean }) {
               <JournalView key={session.id} session={session} active={shownTab === session.id} onShowHost={(id) => showHost(id)} />
             ) : session.protocol === 'selinux' ? (
               <SelinuxView key={session.id} session={session} active={shownTab === session.id} onShowHost={(id) => showHost(id)} />
+            ) : session.protocol === 'connections' ? (
+              <ConnectionMonitorView key={session.id} session={session} active={shownTab === session.id} hosts={allHosts} onShowHost={(id) => showHost(id)} />
             ) : session.protocol === 'idrac' ? (
               <IdracView
                 key={session.id}

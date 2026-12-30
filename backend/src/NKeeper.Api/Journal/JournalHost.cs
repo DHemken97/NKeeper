@@ -17,7 +17,7 @@ public sealed record JournalEntry(string Cursor, DateTimeOffset? Time, int? Prio
 
 /// <summary>A page of entries, newest first.</summary>
 /// <param name="HasMore">Older matching entries remain: ask with the last entry's cursor.</param>
-/// <param name="Limited">The login could only read part of the journal: it isn't root and can't use sudo without a password.</param>
+/// <param name="Limited">The login could only read part of the journal: it isn't root and can't use sudo.</param>
 public sealed record JournalPage(IReadOnlyList<JournalEntry> Entries, bool HasMore, bool Limited);
 
 /// <summary>What to read from the journal.</summary>
@@ -44,7 +44,7 @@ internal static partial class JournalHost
         // With --grep, journalctl exits 1 when nothing matches, saying nothing.
         if (exit != 0 && message.Length > 0)
         {
-            throw new SessionException(SessionErrorCodes.ConnectionFailed, Explain(message));
+            throw new SessionException(SessionErrorCodes.ConnectionFailed, Explain(message) + (limited ? SudoAccess.Tried(client) : string.Empty));
         }
 
         var entries = text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(ParseEntry).OfType<JournalEntry>().ToList();
@@ -106,7 +106,7 @@ internal static partial class JournalHost
 
         if (message.Contains("insufficient permissions", StringComparison.OrdinalIgnoreCase))
         {
-            return "This login can't read the journal. Use root, a user who may use sudo without a password, or one in the systemd-journal group.";
+            return "This login can't read the journal. Use root, a user who may use sudo (without a password, or with the password saved on the credential), or one in the systemd-journal group.";
         }
 
         return message.StartsWith("Bad pattern", StringComparison.Ordinal) ? $"The search isn't a valid regular expression: {message}" : message;

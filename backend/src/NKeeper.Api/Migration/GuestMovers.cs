@@ -5,6 +5,7 @@ using NKeeper.Api.Controllers;
 using NKeeper.Api.Kvm;
 using NKeeper.Api.Proxmox;
 using NKeeper.Api.RemoteSessions;
+using NKeeper.Api.Ssh;
 using NKeeper.Api.Storage;
 using Renci.SshNet;
 using Renci.SshNet.Common;
@@ -82,6 +83,8 @@ internal abstract partial class GuestMover(SshClient? sourceShell, SshClient? ta
             var found = trace.Disks.FirstOrDefault(d => d.Name == path.Name);
             disks.Add(Classify(path, found, blockers));
         }
+
+        await CheckDefinitionAsync(disks, blockers, notes, cancellationToken);
 
         var peer = await PeerSshAsync(back: false, cancellationToken);
         var reverse = Via == "kvm" ? await PeerSshAsync(back: true, cancellationToken) : null;
@@ -173,6 +176,10 @@ internal abstract partial class GuestMover(SshClient? sourceShell, SshClient? ta
     /// <summary>Checks both hosts are what they should be (e.g. the logins reach the right nodes).</summary>
     protected abstract Task CheckHostsAsync(List<string> blockers, List<string> notes, CancellationToken cancellationToken);
 
+    /// <summary>Checks the new host has what the VM's definition refers to besides its disks (networks, ISOs…), once its disks are known.</summary>
+    protected virtual Task CheckDefinitionAsync(IReadOnlyList<GuestDisk> disks, List<string> blockers, List<string> notes, CancellationToken cancellationToken) =>
+        Task.CompletedTask;
+
     /// <summary>The VM's disks on the old host.</summary>
     protected abstract Task<IReadOnlyList<DiskPath>> GetDiskPathsAsync(CancellationToken cancellationToken);
 
@@ -191,7 +198,7 @@ internal abstract partial class GuestMover(SshClient? sourceShell, SshClient? ta
     /// <summary>Runs a test script; ok when it exits 0, otherwise its first line of complaint.</summary>
     protected static async Task<(bool Ok, string? Error)> TestAsync(SshClient client, string script, CancellationToken cancellationToken)
     {
-        using var command = client.CreateCommand(script);
+        using var command = await HostCommand.CreateAsync(client, script, cancellationToken);
         command.CommandTimeout = TimeSpan.FromSeconds(30);
         try
         {
@@ -674,6 +681,33 @@ internal sealed partial class LibvirtMover(Guid vm, string vmName, SshClient sou
         }
     }
 
+    /// <summary>
+    /// Reads the VM's saved definition (what an offline move defines on the new host) and the one it
+    /// runs with, and checks the new host has the bridges, networks, pools, ISOs, PCI devices, QEMU and
+    /// machine type they refer to, and that no saved disk would be left behind.
+    /// </summary>
+    protected override async Task CheckDefinitionAsync(IReadOnlyList<GuestDisk> disks, List<string> blockers, List<string> notes, CancellationToken cancellationToken)
+    {
+        if (sameHost)
+        {
+            return;
+        }
+
+        var saved = LibvirtDefinition.Parse(await Run(SourceShell!, $"{Virsh} dumpxml --inactive {Id}", "Reading the VM's definition", cancellationToken));
+        var running = LibvirtDefinition.Parse(await Run(SourceShell!, $"{Virsh} dumpxml {Id}", "Reading the VM's definition", cancellationToken));
+        LibvirtDefinition.CheckDrives(saved, running, disks, vmName, targetName, blockers, notes);
+
+        var needs = saved.With(running);
+        var output = await Run(TargetShell!, LibvirtDefinition.CheckScript(needs, Virsh), $"Checking {targetName} has what “{vmName}” uses", cancellationToken);
+
+        // A file on a file system that moves with the VM (or a cluster or network one, mounted for it) can't be on the new host yet.
+        var moving = disks
+            .Where(d => d.Layout is DiskLayouts.Filesystem or DiskLayouts.Shared or DiskLayouts.Network && d.Mount is not null)
+            .Select(d => d.Mount!.MountPoint.TrimEnd('/') + "/")
+            .ToList();
+        LibvirtDefinition.CheckHost(needs, output, vmName, targetName, path => moving.Any(m => path.StartsWith(m, StringComparison.Ordinal)), blockers, notes);
+    }
+
     protected override async Task<IReadOnlyList<DiskPath>> GetDiskPathsAsync(CancellationToken cancellationToken)
     {
         var output = await Run(SourceShell!, $"{Virsh} domblklist --details {Id}", "Reading the VM's disks", cancellationToken);
@@ -796,15 +830,18 @@ internal sealed partial class LibvirtMover(Guid vm, string vmName, SshClient sou
     private async Task RelayAsync(string file, long size, CancellationToken cancellationToken)
     {
         const int PieceMiB = 64;
-        using var sink = TargetShell!.CreateCommand(
-            StorageHost.AsRoot + $"o=''; dd --help 2>&1 | grep -q sparse && o=conv=sparse; exec $p dd of='{file}' bs=1M $o 2>/dev/null");
+        using var sink = await HostCommand.CreateAsync(
+            TargetShell!,
+            StorageHost.AsRoot + $"o=''; dd --help 2>&1 | grep -q sparse && o=conv=sparse; exec $p dd of='{file}' bs=1M $o 2>/dev/null",
+            cancellationToken);
         sink.CommandTimeout = TimeSpan.FromHours(24);
-        var writing = sink.ExecuteAsync(cancellationToken);
-        await using (var input = sink.CreateInputStream())
+        var (writing, input) = await sink.StartAsync(cancellationToken);
+        await using (input)
         {
             for (long piece = 0; piece * PieceMiB * 1024L * 1024L < size; piece++)
             {
-                using var read = SourceShell!.CreateCommand(StorageHost.AsRoot + $"$p dd if='{file}' bs=1M skip={piece * PieceMiB} count={PieceMiB} 2>/dev/null");
+                using var read = await HostCommand.CreateAsync(
+                    SourceShell!, StorageHost.AsRoot + $"$p dd if='{file}' bs=1M skip={piece * PieceMiB} count={PieceMiB} 2>/dev/null", cancellationToken);
                 read.CommandTimeout = TimeSpan.FromMinutes(10);
                 await read.ExecuteAsync(cancellationToken);
                 if (read.ExitStatus is not 0)
@@ -823,7 +860,8 @@ internal sealed partial class LibvirtMover(Guid vm, string vmName, SshClient sou
         }
     }
 
-    private static Dictionary<string, List<string>> Sections(string output)
+    /// <summary>Splits a script's output at its <c>@@name</c> lines, each line trimmed.</summary>
+    internal static Dictionary<string, List<string>> Sections(string output)
     {
         var sections = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         List<string>? current = null;

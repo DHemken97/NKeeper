@@ -31,6 +31,8 @@ interface Guest {
   node: string
   name: string
   status: string
+  /** Whether it starts when its host (node) does; null when not known. */
+  autostart?: boolean | null
 }
 
 interface ProxmoxResponse {
@@ -81,6 +83,7 @@ const EXPLANATIONS: Record<GuestTask, string> = {
   hibernate: 'Saves its memory to disk and stops it. Start resumes it where it was.',
   resume: 'Continues a paused VM or container.',
   start: 'Starts it (and resumes it, if it was hibernated).',
+  autostart: 'Choose whether it starts by itself when its host starts.',
   stop: 'Turns it off at once, like pulling the plug. Anything unsaved is lost.',
   reset: 'Restarts it at once, like pressing the reset button. Anything unsaved is lost.',
 }
@@ -96,6 +99,7 @@ const DONE: Record<GuestTask, string> = {
   start: 'was started',
   stop: 'was stopped',
   reset: 'was reset',
+  autostart: 'had its autostart changed',
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -154,7 +158,14 @@ export function GuestTaskDialog({ vm, node, serviceIndex, via, credentialId, one
   }
 
   /** A libvirt VM as a guest. */
-  const kvmGuest = (machine: VirtualMachine): Guest => ({ vmId: null, type: 'qemu', node: node.name, name: machine.name, status: machine.state })
+  const kvmGuest = (machine: VirtualMachine): Guest => ({
+    vmId: null,
+    type: 'qemu',
+    node: node.name,
+    name: machine.name,
+    status: machine.state,
+    autostart: machine.autostart ?? null,
+  })
 
   // The guest's current state, and the nodes to migrate to.
   useEffect(() => {
@@ -273,8 +284,41 @@ export function GuestTaskDialog({ vm, node, serviceIndex, via, credentialId, one
     return { kind: 'done', message: `“${guest.name}” ${DONE[task]}.${state ? ` It’s now ${state}.` : ''}` }
   }
 
-  function run(guest: Guest) {
+  /** Turns autostart on or off; done says what it is now. */
+  async function runAutostart(guest: Guest, enabled: boolean): Promise<Phase> {
+    let now: boolean | null | undefined
+    if (via === 'kvm') {
+      const response = await api.post<KvmResponse>('/api/kvm/autostart', { body: { ...body(), enabled } })
+      const prompt = trustPhase(response)
+      if (prompt) {
+        return prompt
+      }
+      now = response.vm?.autostart
+    } else {
+      const response = await api.post<ProxmoxResponse>('/api/proxmox/autostart', { body: { ...body(), enabled } })
+      const prompt = trustPhase(response)
+      if (prompt) {
+        return prompt
+      }
+      now = response.guest?.autostart
+    }
+    const on = now ?? enabled
+    const was = guest.autostart === enabled ? ' It already did.' : ''
+    return {
+      kind: 'done',
+      message: on ? `“${guest.name}” now starts when ${guest.node} starts.${was}` : `“${guest.name}” no longer starts when ${guest.node} starts.${was}`,
+    }
+  }
+
+  function run(guest: Guest, autostart?: boolean) {
     setPhase({ kind: 'running', guest, upid: null })
+    if (autostart !== undefined) {
+      runAutostart(guest, autostart).then(
+        (next) => !closedRef.current && setPhase(next),
+        (error: unknown) => !closedRef.current && setPhase(failed(error, `Couldn’t change autostart for “${guest.name}”.`)),
+      )
+      return
+    }
     const request: Promise<Phase> =
       via === 'kvm'
         ? runKvm(guest)
@@ -325,7 +369,18 @@ export function GuestTaskDialog({ vm, node, serviceIndex, via, credentialId, one
               Trust and continue
             </Button>
           ) : null}
-          {guest ? (
+          {guest && task === 'autostart' ? (
+            <>
+              {guest.autostart !== false ? (
+                <Button variant={guest.autostart ? 'primary' : 'secondary'} onClick={() => run(guest, false)}>
+                  Turn autostart off
+                </Button>
+              ) : null}
+              {guest.autostart !== true ? (
+                <Button onClick={() => run(guest, true)}>Turn autostart on</Button>
+              ) : null}
+            </>
+          ) : guest ? (
             <Button variant={info.danger ? 'danger' : 'primary'} onClick={() => run(guest)}>
               {info.label}
             </Button>
@@ -353,6 +408,17 @@ export function GuestTaskDialog({ vm, node, serviceIndex, via, credentialId, one
           <p className={styles.text}>
             {guest.name} is a {kind}
             {guest.vmId !== null ? ` (${guest.vmId})` : ''} on {guest.node}, currently <strong>{guest.status}</strong>. {EXPLANATIONS[task]}
+          </p>
+          <p className={styles.text}>
+            Autostart:{' '}
+            {guest.autostart == null ? (
+              <span className={styles.muted}>not known{via === 'proxmox' ? ' (this login may not read the VM’s options)' : ''}</span>
+            ) : guest.autostart ? (
+              <strong>on</strong>
+            ) : (
+              <strong>off</strong>
+            )}
+            {guest.autostart != null ? ` — it ${guest.autostart ? 'starts' : 'doesn’t start'} when ${guest.node} starts.` : ''}
           </p>
         </div>
       ) : null}

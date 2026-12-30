@@ -4,6 +4,7 @@ using System.Net.WebSockets;
 using System.Text;
 using NKeeper.Api.Proxmox;
 using NKeeper.Api.RemoteSessions;
+using NKeeper.Api.Ssh;
 using Renci.SshNet;
 
 namespace NKeeper.Api.Kvm;
@@ -95,13 +96,12 @@ internal sealed class CommandEndpoint(SshClient client, string command, string f
 {
     public override async Task<ConsoleChannel> OpenChannelAsync(CancellationToken cancellationToken)
     {
-        var ssh = Client.CreateCommand(command);
+        var ssh = await HostCommand.CreateAsync(Client, command, cancellationToken);
         Task running;
         Stream input;
         try
         {
-            running = ssh.ExecuteAsync(CancellationToken.None);
-            input = ssh.CreateInputStream();
+            (running, input) = await ssh.StartAsync(CancellationToken.None);
             await input.WriteAsync(Encoding.UTF8.GetBytes(firstLine + "\n"), cancellationToken);
             await input.FlushAsync(cancellationToken);
         }
