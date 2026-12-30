@@ -1,5 +1,5 @@
 import { effectiveTags, withInheritedTags } from '../inventory/inheritance'
-import type { Host, HostConnection } from '../inventory/types'
+import { PROTOCOL_INFO, type Host, type HostConnection } from '../inventory/types'
 
 /** How the map groups hosts into boxes: by /24 subnet, by the VM host they run on, by Proxmox cluster, or by a tag's value. */
 export type GroupBy = 'subnet' | 'vmHost' | 'cluster' | `tag:${string}`
@@ -37,6 +37,8 @@ export interface DependencyEdge {
   port: number
   transport: 'tcp' | 'udp'
   service: string | null
+  /** When it goes to another address of the host than its main one, that address and what it is, e.g. its iDRAC's. */
+  via: { label: string; address: string } | null
   firstSeenUtc: string
   lastSeenUtc: string
   timesSeen: number
@@ -64,8 +66,30 @@ export const hostNodeId = (hostId: string) => `h:${hostId}`
 export const addressNodeId = (address: string) => `ip:${address}`
 
 /**
+ * The hosts' other addresses: those of services reached at an address of their own, such as an iDRAC. An
+ * address that is a host's main one is that host's, and one that several hosts give is nobody's.
+ */
+function alternateAddresses(hosts: readonly Host[], main: ReadonlyMap<string, Host>): Map<string, { host: Host; label: string }> {
+  const found = new Map<string, { host: Host; label: string } | null>()
+  for (const host of hosts) {
+    for (const { address, protocol } of host.services) {
+      if (!address || main.has(address)) {
+        continue
+      }
+      const other = found.get(address)
+      if (other === undefined) {
+        found.set(address, { host, label: PROTOCOL_INFO[protocol].label })
+      } else if (other?.host !== host) {
+        found.set(address, null)
+      }
+    }
+  }
+  return new Map([...found].filter((entry): entry is [string, { host: Host; label: string }] => entry[1] !== null))
+}
+
+/**
  * The map's graph from the recorded connections: each destination address becomes the NKeeper host with
- * that address, or a node of its own. Connections older than `since` are left out, as are those to
+ * that address (its own or its iDRAC's), or a node of its own. Connections older than `since` are left out, as are those to
  * addresses outside `networks` (when there are any), those from or to a node in `excluded`, and a host's
  * connections to itself. An excluded address stays excluded once a host has it. Services are numbered (for colors) over every connection, so hiding some later
  * never repaints the rest.
@@ -86,6 +110,8 @@ export function buildDependencyGraph(
     }
   }
 
+  const alternates = alternateAddresses(hosts, byAddress)
+
   const nodes = new Map<string, DependencyNode>()
   const hostNode = (host: Host) => {
     const id = hostNodeId(host.id)
@@ -101,8 +127,9 @@ export function buildDependencyGraph(
     if (!client || (since && new Date(c.lastSeenUtc) < since) || !inNetworks(networks, c.targetAddress)) {
       continue
     }
-    const target = byAddress.get(c.targetAddress)
-    if (isExcluded(client) || (target ? isExcluded(target) : excluded.has(addressNodeId(c.targetAddress)))) {
+    const alternate = alternates.get(c.targetAddress)
+    const target = byAddress.get(c.targetAddress) ?? alternate?.host
+    if (isExcluded(client) || excluded.has(addressNodeId(c.targetAddress)) || (target && isExcluded(target))) {
       continue
     }
     const from = hostNode(client)
@@ -119,7 +146,8 @@ export function buildDependencyGraph(
       continue
     }
     const key = serviceKey(c.transport, c.port)
-    const id = `${from}>${to}>${key}`
+    // The host and its iDRAC can both offer HTTPS: those are two connections.
+    const id = `${from}>${to}>${key}${alternate ? `@${c.targetAddress}` : ''}`
     const existing = edges.get(id)
     // Two of a host's addresses can lead to the same node: keep one arrow, from the first sighting to the last.
     edges.set(id, {
@@ -130,6 +158,7 @@ export function buildDependencyGraph(
       port: c.port,
       transport: c.transport,
       service: c.service,
+      via: alternate ? { label: alternate.label, address: c.targetAddress } : null,
       firstSeenUtc: existing && existing.firstSeenUtc < c.firstSeenUtc ? existing.firstSeenUtc : c.firstSeenUtc,
       lastSeenUtc: existing && existing.lastSeenUtc > c.lastSeenUtc ? existing.lastSeenUtc : c.lastSeenUtc,
       timesSeen: (existing?.timesSeen ?? 0) + c.timesSeen,
@@ -435,7 +464,7 @@ export function connectionsCsv(edges: DependencyEdge[], nodes: Map<string, Depen
       from.label,
       from.address ?? '',
       to.hostId ? to.label : '',
-      to.address ?? '',
+      e.via?.address ?? to.address ?? '',
       String(e.port),
       e.transport,
       e.service ?? '',
