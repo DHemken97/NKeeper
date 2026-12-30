@@ -209,10 +209,10 @@ public sealed class HostScanController(HostAccess access) : ControllerBase
         var user = RequestUser.From(User);
         var manageable = await access.ManageableAsync(user, cancellationToken);
         var hosts = await access.Visible(user).AsNoTracking()
-            .Select(h => new { h.Id, h.Name, h.Hostname, h.IpAddress, h.MacAddress, h.IsVirtualMachine, h.HypervisorId, h.VirtualMachineId, h.CpuCores, h.MemoryMiB })
+            .Select(h => new { h.Id, h.Name, h.Hostname, h.IpAddress, h.MacAddress, h.IsVirtualMachine, h.HypervisorId, h.VirtualMachineId, h.CpuCores, h.MemoryMiB, h.Interfaces })
             .ToListAsync(cancellationToken);
         return [.. hosts.Select(h => new GuestMatcher.Candidate(
-            h.Id, h.Name, h.Hostname, h.MacAddress, h.IsVirtualMachine, h.HypervisorId, h.VirtualMachineId, manageable?.Contains(h.Id) ?? true, h.CpuCores, h.MemoryMiB, h.IpAddress))];
+            h.Id, h.Name, h.Hostname, h.MacAddress, h.IsVirtualMachine, h.HypervisorId, h.VirtualMachineId, manageable?.Contains(h.Id) ?? true, h.CpuCores, h.MemoryMiB, h.IpAddress, h.Interfaces))];
     }
 
     /// <summary>The visible hosts with the tag <paramref name="name"/>: <paramref name="value"/>; none without a value.</summary>

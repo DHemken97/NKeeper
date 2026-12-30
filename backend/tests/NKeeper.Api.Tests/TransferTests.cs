@@ -92,6 +92,8 @@ public sealed class TransferTests(PostgresServerFixture postgres) : IAsyncLifeti
         Assert.Equal(("Acme", NKeeperApiFactory.AdminUserName), (answers.GetProperty("answers").GetProperty("organisation").GetString(), answers.GetProperty("updatedBy").GetString()));
         var movedVm = hosts.Single(h => h.Id == vm.Id);
         Assert.Equal((node.Id, 4, 8192, "libvirt:1"), (movedVm.HypervisorId!.Value, movedVm.CpuCores!.Value, movedVm.MemoryMiB!.Value, movedVm.VirtualMachineId!));
+        var movedNic = movedVm.Interfaces.Single();
+        Assert.Equal(("Office LAN", 20, "10.0.0.50/24", "10.5.0.50"), (movedNic.NetworkName!, movedNic.VlanId!.Value, movedNic.Addresses.Single().Address, movedNic.Addresses.Single().NatAddress!));
         var movedNode = hosts.Single(h => h.Id == node.Id);
         var behind = hosts.Single(h => h.Name == "behind01");
         Assert.Equal((node.Id, movedNode.Credentials.Single().Id), (behind.JumpHostId!.Value, behind.JumpCredentialId!.Value));
@@ -234,6 +236,7 @@ public sealed class TransferTests(PostgresServerFixture postgres) : IAsyncLifeti
         {
             name = "web01",
             ipAddress = "10.0.0.50",
+            interfaces = new[] { new { name = "eth0", networkName = "Office LAN", vlanId = 20, addresses = new[] { new { address = "10.0.0.50/24", natAddress = "10.5.0.50" } } } },
             isVirtualMachine = true,
             hypervisorId = node.Id,
         });

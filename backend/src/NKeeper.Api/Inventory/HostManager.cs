@@ -53,7 +53,8 @@ public sealed class HostManager(NKeeperDbContext db, HostAccess access, Credenti
         h.CreatedAtUtc,
         h.UpdatedAtUtc,
         h.Version,
-        false);
+        false,
+        HostInterfaces.ToResponse(h.Interfaces));
 
     /// <summary>
     /// Every host the user can see, ordered by name. The client searches, groups and sorts it
@@ -173,6 +174,11 @@ public sealed class HostManager(NKeeperDbContext db, HostAccess access, Credenti
             guest.VirtualMachineId = InventoryText.TrimToNull(link.VirtualMachineId) ?? guest.VirtualMachineId;
             guest.CpuCores = link.CpuCores ?? guest.CpuCores;
             guest.MemoryMiB = link.MemoryMiB ?? guest.MemoryMiB;
+            if (link.Interfaces is not null)
+            {
+                guest.Interfaces = HostInterfaces.WithHypervisors(guest.Interfaces, HostInterfaces.FromRequest(link.Interfaces));
+            }
+
             guest.HypervisorSeenAtUtc = now;
             guest.UpdatedAtUtc = now;
             guest.UpdatedByUserId = user.Id;
@@ -246,6 +252,7 @@ public sealed class HostManager(NKeeperDbContext db, HostAccess access, Credenti
                 VirtualMachineId = InventoryText.TrimToNull(request.VirtualMachineId),
                 CpuCores = request.CpuCores,
                 MemoryMiB = request.MemoryMiB,
+                Interfaces = HostInterfaces.FromRequest(request.Interfaces ?? []),
                 HypervisorSeenAtUtc = now,
                 CreatedAtUtc = now,
                 CreatedByUserId = user.Id,
@@ -827,6 +834,7 @@ public sealed class HostManager(NKeeperDbContext db, HostAccess access, Credenti
         host.MemoryMiB = request.MemoryMiB;
         host.SerialNumber = InventoryText.TrimToNull(request.SerialNumber);
         host.ZabbixHostId = InventoryText.TrimToNull(request.ZabbixHostId);
+        host.Interfaces = request.Interfaces is null ? host.Interfaces : HostInterfaces.FromRequest(request.Interfaces);
         host.JumpHostId = request.JumpHostId;
         host.JumpCredentialId = request.JumpHostId is null ? null : request.JumpCredentialId;
         ApplyVirtualMachine(host, request);

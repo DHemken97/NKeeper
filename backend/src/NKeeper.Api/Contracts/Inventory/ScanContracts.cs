@@ -102,7 +102,14 @@ public sealed record ScannedGuest(
     ProposedHost? NewHost = null,
     int? CpuCores = null,
     int? MemoryMiB = null,
-    string? Namesake = null);
+    string? Namesake = null)
+{
+    /// <summary>
+    /// The network interfaces the hypervisor gives it, with their VLAN tags and any addresses it knows
+    /// of; empty when it only knows their MAC addresses.
+    /// </summary>
+    public IReadOnlyList<HostInterfaceResponse> Interfaces { get; init; } = [];
+}
 
 /// <summary>
 /// A host NKeeper has running on the scanned hypervisor (or another node of its Proxmox cluster) that
@@ -200,6 +207,12 @@ public sealed record ScanFindings(
 
     /// <summary>Internal scans of physical Dell servers running Linux: their iDRAC's IPv4 address, as the server itself reads it.</summary>
     public string? IdracAddress { get; init; }
+
+    /// <summary>
+    /// Internal scans: the host's network interfaces that have an address, without the internal networks of
+    /// containers and VMs. The one NKeeper arrived on has a NAT address when that isn't the address it connected to.
+    /// </summary>
+    public IReadOnlyList<HostInterfaceResponse> Interfaces { get; init; } = [];
 
     /// <summary>A physical PowerEdge whose iDRAC address couldn't be read, which ipmitool or its driver might fix.</summary>
     [JsonIgnore]

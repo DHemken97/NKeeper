@@ -95,6 +95,7 @@ internal static class InternalScan
         s connection; echo "$SSH_CONNECTION"
         s addresses; ip -o addr show 2>/dev/null
         s macs; for i in /sys/class/net/*; do [ -r "$i/address" ] && printf '%s %s\n' "${i##*/}" "$(cat "$i/address")"; done 2>/dev/null
+        s vlans; ip -d -o link show type vlan 2>/dev/null
         s route; ip route show default 2>/dev/null
         s listening; ss -Hltn 2>/dev/null || netstat -ltn 2>/dev/null
         # Open TCP connections, for the ones this host opened (the dependency map).
@@ -137,11 +138,14 @@ internal static class InternalScan
           l=$($v list --all --uuid 2>/dev/null) || echo unreadable
           for u in $l; do
             # Addresses come from the node's own DHCP leases and ARP table (local reads); vCPUs and
-            # memory (KiB) are what the domain is given.
-            printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$u" "$($v domname "$u" 2>/dev/null)" "$($v domstate "$u" 2>/dev/null | head -n 1)" \
+            # memory (KiB) are what the domain is given. VLAN tags are in its definition (Open vSwitch).
+            a=$( { $v domifaddr "$u" --source lease; $v domifaddr "$u" --source arp; } 2>/dev/null | awk '$3 ~ /^ipv/')
+            printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$u" "$($v domname "$u" 2>/dev/null)" "$($v domstate "$u" 2>/dev/null | head -n 1)" \
               "$($v domiflist "$u" 2>/dev/null | awk 'NR > 2 && $5 ~ /:/ { printf "%s,", $5 }')" \
-              "$( { $v domifaddr "$u" --source lease; $v domifaddr "$u" --source arp; } 2>/dev/null | awk '$3 ~ /^ipv/ { split($4, a, "/"); printf "%s,", a[1] }')" \
-              "$($v dominfo "$u" 2>/dev/null | awk -F': *' '/^CPU\(s\)/ { c = $2 } /^Max memory/ { split($2, m, " ") } END { printf "%s\t%s", c, m[1] }')"
+              "$(printf '%s\n' "$a" | awk 'NF { split($4, a, "/"); printf "%s,", a[1] }')" \
+              "$($v dominfo "$u" 2>/dev/null | awk -F': *' '/^CPU\(s\)/ { c = $2 } /^Max memory/ { split($2, m, " ") } END { printf "%s\t%s", c, m[1] }')" \
+              "$(printf '%s\n' "$a" | awk 'NF { printf "%s=%s,", $2, $4 }')" \
+              "$($v dumpxml "$u" 2>/dev/null | awk -F"['\"]" '/<interface / { m = ""; n = 0 } /<mac address=/ { m = $2 } /<tag id=/ { t = $2; n++ } /<\/interface>/ && n == 1 { printf "%s=%s,", m, t; n = 0 }')"
           done
         fi
         s proxmox
@@ -166,7 +170,9 @@ internal static class InternalScan
             cores=$(sed -n '/^\[/q; s/^cores:[[:space:]]*//p' "$f" | head -n 1)
             sockets=$(sed -n '/^\[/q; s/^sockets:[[:space:]]*//p' "$f" | head -n 1)
             mem=$(sed -n '/^\[/q; s/^memory:[[:space:]]*\(current=\)\{0,1\}\([0-9]*\).*/\2/p' "$f" | head -n 1)
-            printf 'vm\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$kind" "$n" "$id" "$name" "$macs" "$ips" "$cores" "$sockets" "$mem"
+            # The network cards as configured, with their VLAN tags.
+            nets=$(sed -n '/^\[/q; /^net[0-9]*:/p; /^ipconfig[0-9]*:/p' "$f" | tr '\n\t' '; ')
+            printf 'vm\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$kind" "$n" "$id" "$name" "$macs" "$ips" "$cores" "$sockets" "$mem" "$nets"
           done
         fi
         s neighbors
@@ -278,6 +284,10 @@ internal static class InternalScan
         }
 
         var findings = Parse(command.Result);
+        findings = findings with
+        {
+            Interfaces = HostInterfaces.ToResponse(ScannedInterfaces.WithNat(HostInterfaces.FromResponse(findings.Interfaces), reachedAt, findings.IpAddress)),
+        };
         return shell.Shell is { } name ? findings with { Notes = [.. findings.Notes, $"SSH logged in to {name}; the scan ran with sh."] } : findings;
     }
 
@@ -400,6 +410,7 @@ internal static class InternalScan
             ClusterNodes = clusterNodes,
             Connections = connections,
             OwnAddresses = ownAddresses,
+            Interfaces = HostInterfaces.ToResponse(ScannedInterfaces.OnLinux(Lines(sections, "addresses"), Lines(sections, "macs"), Lines(sections, "vlans"))),
             IdracAddress = idracAddress,
             NeedsIpmitool = virtualization is null && idracAddress is null && IsPowerEdge(idracLines) && !idracLines.Contains("noroot"),
             ProxmoxCluster = Lines(sections, "proxmox").Select(l => l.Split('	', 2)).FirstOrDefault(f => f[0] == "cluster" && f.Length == 2)?[1].Trim() is { Length: > 0 } cluster
@@ -470,7 +481,7 @@ internal static class InternalScan
     private static int? PositiveInt(string? value) =>
         int.TryParse(value?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number > 0 ? number : null;
 
-    /// <summary>libvirt domains ("uuid\tname\tstate\tmac,\tip,\tvcpus\tKiB") and Proxmox VMs/containers ("vm\tkind\tnode\tid\tname\tmac,\tip,\tcores\tsockets\tMiB").</summary>
+    /// <summary>libvirt domains ("uuid\tname\tstate\tmac,\tip,\tvcpus\tKiB\tmac=ip,\tmac=vlan,") and Proxmox VMs/containers ("vm\tkind\tnode\tid\tname\tmac,\tip,\tcores\tsockets\tMiB\tnetN: ...;ipconfigN: ...;").</summary>
     private static List<ScannedGuest> ParseGuests(Dictionary<string, List<string>> sections, List<string> notes)
     {
         var guests = new List<ScannedGuest>();
@@ -486,6 +497,8 @@ internal static class InternalScan
                 {
                     CpuCores = PositiveInt(fields.ElementAtOrDefault(5)),
                     MemoryMiB = memoryKib is >= 1024 ? memoryKib / 1024 : null,
+                    Interfaces = HostInterfaces.ToResponse(ScannedInterfaces.OnLibvirt(
+                        Macs(fields.ElementAtOrDefault(3)), fields.ElementAtOrDefault(7), fields.ElementAtOrDefault(8))),
                 });
             }
         }
@@ -518,6 +531,7 @@ internal static class InternalScan
                     ? PositiveInt(fields.ElementAtOrDefault(7))
                     : (PositiveInt(fields.ElementAtOrDefault(7)) ?? 1) * (PositiveInt(fields.ElementAtOrDefault(8)) ?? 1),
                 MemoryMiB = PositiveInt(fields.ElementAtOrDefault(9)),
+                Interfaces = HostInterfaces.ToResponse(ScannedInterfaces.OnProxmox(fields.ElementAtOrDefault(10))),
             });
         }
 

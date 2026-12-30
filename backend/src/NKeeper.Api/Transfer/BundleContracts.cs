@@ -80,6 +80,7 @@ public sealed record BundleGrant(
 
 /// <param name="JumpHostId">The host it's reached through; absent from older files.</param>
 /// <param name="ZabbixHostId">The Zabbix host it's linked to; absent from older files.</param>
+/// <param name="Interfaces">Its network interfaces; absent from older files.</param>
 public sealed record BundleHost(
     Guid Id,
     string Name,
@@ -104,7 +105,8 @@ public sealed record BundleHost(
     IReadOnlyList<BundleTrustedKey> TrustedKeys,
     Guid? JumpHostId = null,
     Guid? JumpCredentialId = null,
-    string? ZabbixHostId = null);
+    string? ZabbixHostId = null,
+    IReadOnlyList<HostInterface>? Interfaces = null);
 
 public sealed record BundleService(Guid Id, ServiceProtocol Protocol, int? Port, string? Label, int Position, RdpSecurityMode? RdpSecurity, string? Address, string? Instance = null, IReadOnlyList<string>? Tools = null);
 

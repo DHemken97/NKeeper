@@ -9,12 +9,14 @@ import { hostsApi } from '../api/inventoryApi'
 import { toCloneDraft, toHostDraft, toHostInput, type HostDraft } from '../drafts'
 import { isSupportedProtocol, type Host } from '../types'
 import { CredentialsEditor } from './CredentialsEditor'
+import { InterfacesEditor } from './InterfacesEditor'
 import { HypervisorField } from './HypervisorField'
 import { JumpHostField } from './JumpHostField'
 import { ZabbixHostField } from '../../zabbix/components/ZabbixHostField'
 import styles from './HostPanel.module.css'
 import { ServicesEditor } from './ServicesEditor'
 import { inheritedTags } from '../inheritance'
+import { networkNames } from '../interfaces'
 import { TagEditor } from './TagEditor'
 
 interface HostEditorProps {
@@ -45,6 +47,7 @@ const FIELDS = [
   'jumpHostId',
   'jumpCredentialId',
   'zabbixHostId',
+  'interfaces',
   'tags',
   'services',
   'credentials',
@@ -68,6 +71,8 @@ export function HostEditor({ host, cloneOf, onClone, knownTagNames, knownTagValu
     [draft.tags, draft.isVirtualMachine, draft.hypervisorId, allHosts, host?.id],
   )
 
+  const knownNetworks = useMemo(() => networkNames(allHosts), [allHosts])
+
   function set<K extends keyof HostDraft>(key: K, value: HostDraft[K]) {
     setDraft((current) => ({ ...current, [key]: value }))
   }
@@ -90,6 +95,17 @@ export function HostEditor({ host, cloneOf, onClone, knownTagNames, knownTagValu
     if (draft.memoryGiB.trim() && !(gib > 0)) {
       clientErrors.memoryMiB = 'Enter the memory in GiB, e.g. 64 or 0.5.'
     }
+    draft.interfaces.forEach((nic, index) => {
+      const vlan = nic.vlanId.trim()
+      if (vlan && !(/^\d+$/.test(vlan) && Number(vlan) >= 1 && Number(vlan) <= 4094)) {
+        clientErrors[`interfaces[${index}].vlanId`] = 'A VLAN is a number from 1 to 4094.'
+      }
+      nic.addresses.forEach((a, i) => {
+        if (!a.address.trim() && a.natAddress.trim()) {
+          clientErrors[`interfaces[${index}].addresses[${i}].address`] = 'Enter the IP address the NAT address leads to.'
+        }
+      })
+    })
     draft.tags.forEach((tag, index) => {
       if (!tag.name.trim() && tag.value.trim()) {
         clientErrors[`tags[${index}].name`] = 'Enter a tag name.'
@@ -272,6 +288,15 @@ export function HostEditor({ host, cloneOf, onClone, knownTagNames, knownTagValu
               suggestion={draft.name.trim() || draft.ipAddress.trim() || draft.hostname.trim()}
             />
           </div>
+        </section>
+
+        <section className={styles.section}>
+          <InterfacesEditor
+            value={draft.interfaces}
+            onChange={(interfaces) => set('interfaces', interfaces)}
+            knownNetworks={knownNetworks}
+            errors={fieldErrors}
+          />
         </section>
 
         <section className={styles.section}>

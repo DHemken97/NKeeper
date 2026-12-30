@@ -1,4 +1,4 @@
-import { isSupportedProtocol, SERVICE_TOOLS, type Host, type HostCredential, type HostInput, type RdpSecurity, type ServiceProtocol } from './types'
+import { isSupportedProtocol, SERVICE_TOOLS, type Host, type HostCredential, type HostInput, type HostInterface, type RdpSecurity, type ServiceProtocol } from './types'
 
 /** Editor state for a host. Each list item has a `key` so React can track rows while editing. */
 
@@ -24,6 +24,23 @@ export interface TagDraft {
   value: string
   /** Whether VMs running on the host inherit it. */
   inheritable: boolean
+}
+
+export interface AddressDraft {
+  key: number
+  /** With or without its prefix length: "10.0.0.5" or "10.0.0.5/24". */
+  address: string
+  natAddress: string
+}
+
+export interface InterfaceDraft {
+  key: number
+  name: string
+  macAddress: string
+  networkName: string
+  /** Kept as text so the field can be empty while typing. */
+  vlanId: string
+  addresses: AddressDraft[]
 }
 
 export interface CredentialDraft {
@@ -72,6 +89,7 @@ export interface HostDraft {
   jumpCredentialId: string
   /** The Zabbix host it's linked to, or empty. */
   zabbixHostId: string
+  interfaces: InterfaceDraft[]
   tags: TagDraft[]
   services: ServiceDraft[]
   credentials: CredentialDraft[]
@@ -108,6 +126,22 @@ export function serviceToolsInput(service: Pick<ServiceDraft, 'protocol' | 'tool
 
 export function newTagDraft(name = '', value: string | null = '', inheritable = true): TagDraft {
   return { key: key(), name, value: value ?? '', inheritable }
+}
+
+export function newAddressDraft(address = '', natAddress: string | null = ''): AddressDraft {
+  return { key: key(), address, natAddress: natAddress ?? '' }
+}
+
+/** A new interface has an empty address row, ready to type in. */
+export function newInterfaceDraft(existing?: HostInterface): InterfaceDraft {
+  return {
+    key: key(),
+    name: existing?.name ?? '',
+    macAddress: existing?.macAddress ?? '',
+    networkName: existing?.networkName ?? '',
+    vlanId: existing?.vlanId ? String(existing.vlanId) : '',
+    addresses: existing ? existing.addresses.map((a) => newAddressDraft(a.address, a.natAddress)) : [newAddressDraft()],
+  }
 }
 
 export function newCredentialDraft(existing?: HostCredential, serviceKeys: number[] | null = null): CredentialDraft {
@@ -151,6 +185,7 @@ export function toHostDraft(host: Host | null): HostDraft {
     jumpHostId: host?.jumpHostId ?? '',
     jumpCredentialId: host?.jumpCredentialId ?? '',
     zabbixHostId: host?.zabbixHostId ?? '',
+    interfaces: host?.interfaces?.map((i) => newInterfaceDraft(i)) ?? [],
     tags: host?.tags.map((t) => newTagDraft(t.name, t.value, t.inheritable ?? true)) ?? [],
     services: services.map((s) => s.draft),
     credentials: host?.credentials.map((c) => newCredentialDraft(c, keysOf(c))) ?? [],
@@ -167,6 +202,8 @@ export function toCloneDraft(source: Host): HostDraft {
     // A serial number and a Zabbix host belong to one machine.
     serialNumber: '',
     zabbixHostId: '',
+    // The copy has the same interfaces on the same networks, but not their addresses.
+    interfaces: draft.interfaces.map((i) => ({ ...i, macAddress: '', addresses: [] })),
     credentials: source.credentials.map((c, i) => ({ ...newCredentialDraft(c, draft.credentials[i].serviceKeys), id: undefined, copyFrom: c.id })),
   }
 }
@@ -194,6 +231,14 @@ export function toHostInput(draft: HostDraft, version?: number): HostInput {
     jumpHostId: draft.jumpHostId || null,
     jumpCredentialId: draft.jumpHostId && draft.jumpCredentialId ? draft.jumpCredentialId : null,
     zabbixHostId: blankToNull(draft.zabbixHostId),
+    // The server ignores empty interfaces and addresses, so errors keep their positions.
+    interfaces: draft.interfaces.map((i) => ({
+      name: blankToNull(i.name),
+      macAddress: blankToNull(i.macAddress),
+      networkName: blankToNull(i.networkName),
+      vlanId: i.vlanId.trim() === '' ? null : Number(i.vlanId),
+      addresses: i.addresses.map((a) => ({ address: a.address.trim(), natAddress: blankToNull(a.natAddress) })),
+    })),
     // Rows left completely empty are ignored rather than rejected.
     tags: draft.tags
       .filter((t) => t.name.trim() || t.value.trim())

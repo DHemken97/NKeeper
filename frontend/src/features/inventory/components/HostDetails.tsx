@@ -23,6 +23,7 @@ import {
 } from '../types'
 import { ZabbixSection } from '../../zabbix/components/ZabbixSection'
 import { serviceLabel, usedWith } from '../hostMenu'
+import { interfaceTitle } from '../interfaces'
 import { DeleteButton } from './DeleteButton'
 import styles from './HostPanel.module.css'
 
@@ -264,6 +265,32 @@ export function HostDetails({
                     {guest.name}
                   </button>
                   <span className={`${styles.mono} ${styles.muted}`}> {guest.ipAddress ?? guest.hostname}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
+        {host.interfaces?.length ? (
+          <section className={styles.section} aria-labelledby="interfaces-title">
+            <h2 id="interfaces-title" className={styles.sectionTitle}>
+              Network interfaces <span className={styles.count}>{host.interfaces.length}</span>
+            </h2>
+            <ul className={styles.interfaces}>
+              {host.interfaces.map((nic, index) => (
+                <li key={index}>
+                  <div className={styles.interfaceHead}>
+                    <strong>{interfaceTitle(nic)}</strong>
+                    {nic.networkName && nic.name ? <span>{nic.networkName}</span> : null}
+                    {nic.vlanId ? <span className={styles.muted}>VLAN {nic.vlanId}</span> : null}
+                    {nic.macAddress && (nic.name || nic.networkName) ? <span className={`${styles.mono} ${styles.muted}`}>{nic.macAddress}</span> : null}
+                  </div>
+                  {nic.addresses.map((a) => (
+                    <div key={a.address} className={styles.mono}>
+                      {a.address}
+                      {a.natAddress ? <span className={styles.muted}> · reached as {a.natAddress} (NAT)</span> : null}
+                    </div>
+                  ))}
                 </li>
               ))}
             </ul>

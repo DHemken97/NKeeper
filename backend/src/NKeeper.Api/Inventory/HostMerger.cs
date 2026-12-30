@@ -12,7 +12,7 @@ namespace NKeeper.Api.Inventory;
 /// Combines duplicate hosts into one: the kept host gets what the others have that it lacks, everything that
 /// pointed at the others points at it, and the others are deleted. In one transaction; audited.
 /// <list type="bullet">
-/// <item>Details (hostname, address, MAC, hardware, Zabbix link, where a VM runs, jump host) are the kept host's, filled in from the others where it has none.</item>
+/// <item>Details (hostname, address, MAC, hardware, network interfaces, Zabbix link, where a VM runs, jump host) are the kept host's, filled in from the others where it has none.</item>
 /// <item>Tags, services and credentials are added unless it has them (same tag; same type, port, instance and address; same account, or label).
 /// A credential it has takes a password or key it lacks from its duplicate, and the services of both.</item>
 /// <item>Trusted keys and certificates come along only from a host at the same address.</item>
@@ -132,6 +132,7 @@ public sealed class HostMerger(NKeeperDbContext db, HostAccess access, HostManag
         target.MemoryMiB ??= source.MemoryMiB;
         target.SerialNumber ??= source.SerialNumber;
         target.ZabbixHostId ??= source.ZabbixHostId;
+        target.Interfaces = HostInterfaces.Merge(target.Interfaces, source.Interfaces);
         if (target.HypervisorId is null && source.HypervisorId is { } hypervisor && !sources.Contains(hypervisor))
         {
             target.IsVirtualMachine = true;

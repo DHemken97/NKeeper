@@ -402,7 +402,7 @@ function BulkScanReview({ items, canAddHosts, onClose, onApplied }: ReviewProps)
     if (pickedLinks.length > 0) {
       try {
         const updated = await hostsApi.linkVirtualMachines(
-          pickedLinks.map((g) => ({ guestId: g.guestHostId!, hypervisorId: g.hypervisorHostId!, virtualMachineId: g.virtualMachineId, cpuCores: g.cpuCores, memoryMiB: g.memoryMiB })),
+          pickedLinks.map((g) => ({ guestId: g.guestHostId!, hypervisorId: g.hypervisorHostId!, virtualMachineId: g.virtualMachineId, cpuCores: g.cpuCores, memoryMiB: g.memoryMiB, ...(g.interfaces?.length ? { interfaces: g.interfaces } : {}) })),
         )
         updated.forEach(onApplied)
       } catch (error) {
@@ -413,7 +413,7 @@ function BulkScanReview({ items, canAddHosts, onClose, onApplied }: ReviewProps)
     if (pickedNew.length > 0) {
       try {
         const created = await hostsApi.createFromScan(
-          pickedNew.map((g) => ({ ...g.newHost!, hypervisorId: g.hypervisorHostId!, virtualMachineId: g.virtualMachineId, cpuCores: g.cpuCores, memoryMiB: g.memoryMiB })),
+          pickedNew.map((g) => ({ ...g.newHost!, hypervisorId: g.hypervisorHostId!, virtualMachineId: g.virtualMachineId, cpuCores: g.cpuCores, memoryMiB: g.memoryMiB, ...(g.interfaces?.length ? { interfaces: g.interfaces } : {}) })),
         )
         created.forEach(onApplied)
       } catch (error) {

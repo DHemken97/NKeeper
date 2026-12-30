@@ -35,9 +35,10 @@ internal static class ImpacketWmiScan
         var osName = os.ValueKind == JsonValueKind.Object ? $"{Text(os, "Caption")} {Text(os, "Version")}".Trim() : null;
 
         var adapters = Rows(root, "adapters")
-            .Select(a => (Ips: a.TryGetProperty("IPAddress", out var ips) && ips.ValueKind == JsonValueKind.Array ? ips.EnumerateArray().Select(i => i.GetString()!).ToArray() : [], Mac: Text(a, "MACAddress")))
+            .Select(a => new WindowsAdapter((int?)Number(a, "InterfaceIndex"), Texts(a, "IPAddress"), Texts(a, "IPSubnet"), Text(a, "MACAddress"), Text(a, "Description")))
             .ToList();
-        var (ip, mac) = WmiMapping.FindAddress(adapters, reachedAt, notes);
+        var netAdapters = Rows(root, "netAdapters").Select(a => new NetAdapter((int?)Number(a, "InterfaceIndex"), Text(a, "Name"), (int?)Number(a, "VlanID")));
+        var (ip, mac) = WmiMapping.FindAddress([.. adapters.Select(a => (a.Ips, a.Mac))], reachedAt, notes);
 
         var ports = Rows(root, "ports")
             .Where(p => !WmiMapping.IsLoopback(Text(p, "LocalAddress")) && p.TryGetProperty("LocalPort", out var port) && port.ValueKind == JsonValueKind.Number)
@@ -59,8 +60,16 @@ internal static class ImpacketWmiScan
             hostname, ip, mac, osName, SqlServerInstances.Apply(ports.Select(ScanPorts.Describe), SqlInstances(root), notes), false, users, notes, virtualization, [], [],
             WmiMapping.Cpus((long?)Number(system, "NumberOfLogicalProcessors")),
             memory,
-            WmiMapping.Serial(Text(Rows(root, "bios").FirstOrDefault(), "SerialNumber"), virtualization));
+            WmiMapping.Serial(Text(Rows(root, "bios").FirstOrDefault(), "SerialNumber"), virtualization))
+        {
+            Interfaces = HostInterfaces.ToResponse(ScannedInterfaces.OnWindows(adapters, netAdapters, reachedAt)),
+        };
     }
+
+    private static string[] Texts(JsonElement item, string property) =>
+        item.TryGetProperty(property, out var list) && list.ValueKind == JsonValueKind.Array
+            ? [.. list.EnumerateArray().Select(i => i.ValueKind == JsonValueKind.String ? i.GetString()! : i.ToString())]
+            : [];
 
     /// <summary>The SQL Server instances the helper read from the registry (none from an older wmi_scan.py).</summary>
     private static List<FoundSqlInstance> SqlInstances(JsonElement root) =>

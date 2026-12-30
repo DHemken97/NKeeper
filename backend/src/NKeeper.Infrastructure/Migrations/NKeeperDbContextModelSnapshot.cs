@@ -596,6 +596,11 @@ namespace NKeeper.Infrastructure.Migrations
                     b.Property<DateTimeOffset?>("HypervisorSeenAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("Interfaces")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValueSql("'[]'::jsonb");
+
                     b.Property<string>("IpAddress")
                         .HasMaxLength(45)
                         .HasColumnType("character varying(45)");
