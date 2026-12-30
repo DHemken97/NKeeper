@@ -228,6 +228,7 @@ describe('virtual machines', () => {
       await user.hover(screen.getByRole('menuitem', { name: new RegExp(`^${item}`) }))
     }
     await user.click(screen.getByRole('menuitem', { name: /^root/ }))
+    await user.click(await screen.findByRole('button', { name: 'Start scan' }))
 
     const dialog = await screen.findByRole('dialog', { name: 'Internal scan of node1' })
     const link = await within(dialog).findByRole('checkbox', { name: 'app01 runs on node1' })
@@ -311,6 +312,7 @@ describe('virtual machines', () => {
       await user.hover(screen.getByRole('menuitem', { name: new RegExp(`^${item}`) }))
     }
     await user.click(screen.getByRole('menuitem', { name: /^root/ }))
+    await user.click(await screen.findByRole('button', { name: 'Start scan' }))
 
     const dialog = await screen.findByRole('dialog', { name: 'Internal scan of node1' })
     expect(await within(dialog).findByRole('checkbox', { name: 'Proxmox cluster' })).toBeChecked()
@@ -356,6 +358,7 @@ describe('virtual machines', () => {
       await user.hover(screen.getByRole('menuitem', { name: new RegExp(`^${item}`) }))
     }
     await user.click(screen.getByRole('menuitem', { name: /^root/ }))
+    await user.click(await screen.findByRole('button', { name: 'Start scan' }))
 
     const dialog = await screen.findByRole('dialog', { name: 'Internal scan of node1' })
     const unlink = await within(dialog).findByRole('checkbox', { name: 'Unlink app01 from node1' })
@@ -397,6 +400,7 @@ describe('virtual machines', () => {
       await user.hover(screen.getByRole('menuitem', { name: new RegExp(`^${item}`) }))
     }
     await user.click(screen.getByRole('menuitem', { name: /^root/ }))
+    await user.click(await screen.findByRole('button', { name: 'Start scan' }))
 
     const dialog = await screen.findByRole('dialog', { name: 'Internal scan of node1' })
     const vms = await within(dialog).findByRole('group', { name: 'Virtual machines' })

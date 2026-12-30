@@ -10,7 +10,9 @@ import { toFormErrors } from '../../../lib/formErrors'
 import { hostsApi } from '../api/inventoryApi'
 import { toHostDraft, toHostInput } from '../drafts'
 import { CLUSTER_TAG, scanProposals, type ScanProposal } from '../scanProposals'
-import { DEFAULT_CAPTURE_SECONDS, formatMemory, PROTOCOL_INFO, primaryAddress, type Host, type HostInput, type InternalScanLogin, type HostService, type ProposedHost, type ScanFindings, type ScannedGuest } from '../types'
+import { formatMemory, PROTOCOL_INFO, primaryAddress, type Host, type HostInput, type InternalScanLogin, type HostService, type ProposedHost, type ScanFindings, type ScannedGuest } from '../types'
+import { DEFAULT_SSH_SCAN_CHOICES } from '../sshScanChoices'
+import { SshScanOptions } from './SshScanOptions'
 import styles from './ScanDialog.module.css'
 
 interface ScanDialogProps {
@@ -37,8 +39,11 @@ type Phase =
  * found as changes to pick from. Only the chosen changes are saved, as an ordinary host update.
  */
 export function ScanDialog({ host, kind, login, onClose, onApplied, canAddHosts }: ScanDialogProps) {
-  // An external scan is visible on the network, so it waits for a go-ahead.
-  const [phase, setPhase] = useState<Phase>({ kind: kind === 'external' ? 'confirm' : 'scanning' })
+  const scanService = login ? host.services[login.serviceIndex] : undefined
+  const overSsh = kind === 'internal' && scanService?.protocol === 'Ssh'
+  // An external scan is visible on the network, so it waits for a go-ahead; one over SSH has options to choose first.
+  const [phase, setPhase] = useState<Phase>({ kind: kind === 'external' || overSsh ? 'confirm' : 'scanning' })
+  const [choices, setChoices] = useState(DEFAULT_SSH_SCAN_CHOICES)
   const [trust, setTrust] = useState<string | undefined>(undefined)
   const [attempt, setAttempt] = useState(0)
   const running = phase.kind === 'scanning'
@@ -50,7 +55,7 @@ export function ScanDialog({ host, kind, login, onClose, onApplied, canAddHosts 
     // Closing the dialog stops the scan itself, not only the wait for it.
     const controller = new AbortController()
     const { signal } = controller
-    const scan = kind === 'internal' ? hostsApi.scanInternal(host.id, login!, trust, signal) : hostsApi.scanExternal(host.id, signal)
+    const scan = kind === 'internal' ? hostsApi.scanInternal(host.id, overSsh ? { ...login!, ...choices } : login!, trust, signal) : hostsApi.scanExternal(host.id, signal)
     scan.then(
       (response) => {
         if (signal.aborted) {
@@ -70,7 +75,7 @@ export function ScanDialog({ host, kind, login, onClose, onApplied, canAddHosts 
     )
     return () => controller.abort()
     // `attempt` re-runs the scan (e.g. after trusting the host key).
-  }, [running, attempt, kind, host.id, login, trust])
+  }, [running, attempt, kind, host.id, login, trust, overSsh, choices])
 
   function start() {
     setPhase({ kind: 'scanning' })
@@ -78,7 +83,6 @@ export function ScanDialog({ host, kind, login, onClose, onApplied, canAddHosts 
   }
 
   const title = kind === 'internal' ? `Internal scan of ${host.name}` : `External scan of ${host.name}`
-  const scanService = login ? host.services[login.serviceIndex] : undefined
   const sshPort = scanService?.protocol === 'Ssh' ? (scanService.port ?? PROTOCOL_INFO.Ssh.defaultPort ?? 22) : null
   const overRdp = scanService?.protocol === 'Rdp'
 
@@ -127,7 +131,12 @@ export function ScanDialog({ host, kind, login, onClose, onApplied, canAddHosts 
         </>
       }
     >
-      {phase.kind === 'confirm' ? (
+      {phase.kind === 'confirm' && overSsh ? (
+        <div className={styles.text}>
+          <SshScanOptions value={choices} onChange={setChoices} />
+        </div>
+      ) : null}
+      {phase.kind === 'confirm' && kind === 'external' ? (
         <p className={styles.text}>
           NKeeper will try common ports (SSH, RDP, VNC, web, file sharing, databases…) on this host and read what it can: open ports, the SSH
           banner, reverse DNS, and the MAC address if the host is on the server’s network segment. Network monitoring will see this as a
@@ -142,7 +151,9 @@ export function ScanDialog({ host, kind, login, onClose, onApplied, canAddHosts 
               ? 'Probing ports…'
               : overRdp
                 ? 'Signing in over Remote Desktop and running the collection script. This takes a minute or two…'
-                : `Logging in and reading the host’s settings, then (on Linux) watching its new connections for ${login?.connectionCaptureSeconds ?? DEFAULT_CAPTURE_SECONDS} seconds…`}
+                : overSsh && choices.connectionCaptureSeconds > 0
+                  ? `Logging in and reading the host’s settings, then (on Linux) watching its new connections for ${choices.connectionCaptureSeconds} seconds…`
+                  : 'Logging in and reading the host’s settings…'}
           </span>
         </div>
       ) : null}

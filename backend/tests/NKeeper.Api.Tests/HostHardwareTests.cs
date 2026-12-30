@@ -92,6 +92,38 @@ public sealed class HostHardwareTests(PostgresServerFixture postgres) : IAsyncLi
         Assert.Null(InternalScan.Parse(output.Replace("@@virt\nnone", "@@virt\nkvm", StringComparison.Ordinal)).IdracAddress);
     }
 
+    [Theory]
+    [InlineData("installed\n", "@@idrac\nmodel PowerEdge R750\naddress 10.9.9.1\n", "10.9.9.1", "ipmitool was installed")]
+    [InlineData("", "@@idrac\nmodel PowerEdge R750\naddress 10.9.9.1\n", "10.9.9.1", null)] // only the driver was missing
+    [InlineData("failed Error: Unable to find a match: ipmitool\n", "@@idrac\nmodel PowerEdge R750\nnotool\n", null, "couldn't be installed: Error: Unable to find a match")]
+    [InlineData("nomanager\n", "@@idrac\nmodel PowerEdge R750\nnotool\n", null, "none of apt, dnf")]
+    public void InstallingIpmitool_ReadsTheIdracAgain(string result, string idrac, string? address, string? note)
+    {
+        var before = InternalScan.Parse(ServerOutput.ReplaceLineEndings("\n").Replace("@@end", "@@idrac\nmodel PowerEdge R750\nnotool\n@@end", StringComparison.Ordinal));
+        Assert.True(before.NeedsIpmitool);
+
+        var after = InternalScan.AfterInstall(before, result, idrac);
+
+        Assert.Equal(address, after.IdracAddress);
+        Assert.Equal(address is null ? 1 : 0, after.Notes.Count(n => n.StartsWith("This is a Dell server", StringComparison.Ordinal)));
+        if (note is null)
+        {
+            Assert.DoesNotContain(after.Notes, n => n.Contains("ipmitool", StringComparison.Ordinal));
+        }
+        else
+        {
+            Assert.Contains(after.Notes, n => n.Contains(note, StringComparison.Ordinal));
+        }
+    }
+
+    [Theory]
+    [InlineData("model OptiPlex 7090\nnotool")]
+    [InlineData("model PowerEdge R750\nnoroot")]
+    [InlineData("model PowerEdge R750\naddress 10.9.9.1")]
+    [InlineData("")]
+    public void Ipmitool_IsOnlyInstalledWhereItCouldHelp(string section) =>
+        Assert.False(InternalScan.Parse(ServerOutput.ReplaceLineEndings("\n").Replace("@@end", $"@@idrac\n{section}\n@@end", StringComparison.Ordinal)).NeedsIpmitool);
+
     [Fact]
     public void HypervisorScan_ReadsWhatEachVmIsGiven()
     {

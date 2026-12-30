@@ -523,6 +523,8 @@ export interface InternalScanLogin {
   domain?: string
   /** Linux scans: seconds to watch for new outgoing connections (0: only those open during the scan). */
   connectionCaptureSeconds?: number
+  /** Linux scans of physical PowerEdge servers: install ipmitool if it's missing, to read the iDRAC's address. */
+  installIpmitool?: boolean
 }
 
 /**

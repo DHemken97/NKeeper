@@ -193,6 +193,26 @@ describe('Oracle databases found by a scan', () => {
 })
 
 describe('Tasks ▸ Scan', () => {
+  it('asks how to scan over SSH first: no capture, and installing ipmitool, are choices', async () => {
+    const scans: unknown[] = []
+    const { user } = renderWorkspace({
+      'POST /api/hosts/h-web01/scan/internal': (_url, init) => {
+        scans.push(JSON.parse(String(init.body)))
+        return jsonResponse(200, { status: 'ready', findings, hostKey: null })
+      },
+    })
+
+    await openMenu(user, 'Tasks', 'Scan', 'Internal', 'ops')
+    const dialog = await screen.findByRole('dialog', { name: 'Internal scan of web01' })
+    expect(within(dialog).getByRole('checkbox', { name: /Install ipmitool/ })).not.toBeChecked()
+    expect(scans).toEqual([])
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: /Watch new outgoing connections/ }), '0')
+    await user.click(within(dialog).getByRole('checkbox', { name: /Install ipmitool/ }))
+    await user.click(within(dialog).getByRole('button', { name: 'Start scan' }))
+
+    await waitFor(() => expect(scans).toEqual([{ serviceIndex: 0, credentialId: 'c-ops', connectionCaptureSeconds: 0, installIpmitool: true }]))
+  })
+
   it('runs an internal scan with a saved credential, confirms the host key, and applies the chosen findings', async () => {
     const scans: unknown[] = []
     let saved: Record<string, unknown> | undefined
@@ -210,6 +230,7 @@ describe('Tasks ▸ Scan', () => {
     })
 
     await openMenu(user, 'Tasks', 'Scan', 'Internal', 'ops')
+    await user.click(await screen.findByRole('button', { name: 'Start scan' }))
     const dialog = await screen.findByRole('dialog', { name: 'Internal scan of web01' })
     expect(await within(dialog).findByText(/SHA256:abc123/)).toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: 'Trust and scan' }))
@@ -219,8 +240,8 @@ describe('Tasks ▸ Scan', () => {
     expect(within(results).getByRole('checkbox', { name: 'root' })).not.toBeChecked()
     expect(within(results).getByText('3306 (MySQL / MariaDB)')).toBeInTheDocument()
     expect(scans).toEqual([
-      { serviceIndex: 0, credentialId: 'c-ops' },
-      { serviceIndex: 0, credentialId: 'c-ops', trustFingerprint: 'abc123' },
+      { serviceIndex: 0, credentialId: 'c-ops', connectionCaptureSeconds: 20, installIpmitool: false },
+      { serviceIndex: 0, credentialId: 'c-ops', connectionCaptureSeconds: 20, installIpmitool: false, trustFingerprint: 'abc123' },
     ])
 
     await user.click(within(results).getByRole('checkbox', { name: 'Hostname' }))
@@ -269,6 +290,7 @@ describe('Tasks ▸ Scan', () => {
     })
 
     await openMenu(user, 'Tasks', 'Scan', 'Internal', 'ops')
+    await user.click(await screen.findByRole('button', { name: 'Start scan' }))
     const results = await screen.findByRole('dialog', { name: 'Internal scan of web01' })
     // The known neighbour is summarised, not offered; the unknown one is addable, unchecked.
     expect(within(results).getByText(/gateway \(10\.0\.0\.1\)/)).toBeInTheDocument()
@@ -300,6 +322,7 @@ describe('Tasks ▸ Scan', () => {
     })
 
     await openMenu(user, 'Tasks', 'Scan', 'Internal', 'ops')
+    await user.click(await screen.findByRole('button', { name: 'Start scan' }))
     const summary = await screen.findByRole('region', { name: 'Outgoing connections' })
     expect(summary).toHaveTextContent('1 connection from this host')
     expect(summary).toHaveTextContent('3 connections to addresses outside the networks set in Settings ▸ Limits weren’t recorded.')
@@ -319,9 +342,10 @@ describe('Tasks ▸ Scan', () => {
     await user.type(within(prompt).getByLabelText('Username'), 'admin')
     await user.type(within(prompt).getByLabelText('Password'), 's3cret')
     await user.click(within(prompt).getByRole('button', { name: 'Scan' }))
+    await user.click(await screen.findByRole('button', { name: 'Start scan' }))
 
     expect(await screen.findByText('The scan found nothing that the host doesn’t already have.')).toBeInTheDocument()
-    expect(scanBody).toEqual({ serviceIndex: 0, username: 'admin', password: 's3cret' })
+    expect(scanBody).toEqual({ serviceIndex: 0, username: 'admin', password: 's3cret', connectionCaptureSeconds: 20, installIpmitool: false })
   })
 
   it('starts an external scan only after the warning, and reports failures', async () => {

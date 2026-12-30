@@ -24,6 +24,63 @@ internal static class InternalScan
     /// <summary>How long the script may run on the host, which ends it there; less than <see cref="CommandTimeout"/>.</summary>
     private const int ScriptSeconds = 60;
 
+    /// <summary>The part of <see cref="Script"/> that reads a Dell server's iDRAC address; run again after installing ipmitool.</summary>
+    private const string IdracSection = """
+        s idrac
+        # A Dell server's own iDRAC, asked over the server's internal bus (IPMI, or Dell's racadm), as root.
+        # Only what's installed is used, and no driver is loaded.
+        case "$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null)" in Dell*)
+          printf 'model %s\n' "$(cat /sys/class/dmi/id/product_name 2>/dev/null)"
+          p=''; [ "$(id -u)" = 0 ] || p='sudo -n'
+          command -v timeout >/dev/null 2>&1 && t='timeout 10' || t=''
+          i=''; for c in "$(command -v ipmitool 2>/dev/null)" /usr/bin/ipmitool /usr/sbin/ipmitool /sbin/ipmitool; do [ -n "$i" ] || { [ -x "$c" ] && i=$c; }; done
+          r=''; for c in "$(command -v racadm 2>/dev/null)" /opt/dell/srvadmin/bin/idracadm7 /opt/dell/srvadmin/sbin/racadm; do [ -n "$r" ] || { [ -x "$c" ] && r=$c; }; done
+          if [ -z "$i$r" ]; then echo notool
+          elif ! $p true 2>/dev/null; then echo noroot
+          else
+            a=''
+            [ -z "$i" ] || a=$($p $t "$i" lan print 1 2>/dev/null | sed -n 's/^IP Address  *: *\([0-9.]*\).*/\1/p' | head -n 1)
+            case "$a" in ''|0.0.0.0) [ -z "$r" ] || a=$($p $t "$r" getniccfg 2>/dev/null | sed -n 's/^IP Address  *= *\([0-9.]*\).*/\1/p' | head -n 1) ;; esac
+            printf 'address %s\n' "$a"
+          fi ;;
+        esac
+        """;
+
+    private const string SectionFunction = """s() { printf '\n@@%s\n' "$1"; }""";
+
+    /// <summary>How long installing ipmitool may take on the host: two tries, and refreshing apt's lists between them.</summary>
+    private static readonly TimeSpan InstallTimeout = TimeSpan.FromSeconds(330);
+
+    /// <summary>
+    /// Installs ipmitool when it's missing, and loads the kernel's IPMI driver when its device isn't there
+    /// (until the next restart). Prints "installed", "failed reason", "nomanager" or "noroot", or nothing
+    /// when it was there already. Each step has its own time limit on the host, so an install isn't cut off
+    /// half-way when the scan is stopped: it finishes by itself.
+    /// </summary>
+    internal const string IpmitoolScript = """
+        PATH=$PATH:/usr/sbin:/sbin
+        p=''; [ "$(id -u)" = 0 ] || p='sudo -n'
+        $p true 2>/dev/null </dev/null || { echo noroot; exit 0; }
+        command -v timeout >/dev/null 2>&1 || { echo 'failed the host has no timeout command'; exit 0; }
+        if ! command -v ipmitool >/dev/null 2>&1; then
+          if command -v apt-get >/dev/null 2>&1; then
+            get() { $p timeout -k 20 100 env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get -y -q --no-install-recommends -o DPkg::Lock::Timeout=30 install ipmitool </dev/null 2>&1; }
+            # The package lists may be old or never fetched; a source that can't be read doesn't matter if another has it.
+            o=$(get) || { $p timeout -k 5 60 apt-get -q update </dev/null >/dev/null 2>&1; o=$(get); }
+          elif command -v dnf >/dev/null 2>&1; then o=$($p timeout -k 20 240 dnf -y -q install ipmitool </dev/null 2>&1)
+          elif command -v yum >/dev/null 2>&1; then o=$($p timeout -k 20 240 yum -y -q install ipmitool </dev/null 2>&1)
+          elif command -v zypper >/dev/null 2>&1; then o=$($p timeout -k 20 240 zypper -n -q install ipmitool </dev/null 2>&1)
+          else echo nomanager; exit 0
+          fi
+          hash -r
+          if command -v ipmitool >/dev/null 2>&1; then echo installed
+          else printf 'failed %s\n' "$(printf '%s\n' "$o" | grep -v '^ *$' | tail -n 1 | cut -c1-300)"; exit 0
+          fi
+        fi
+        [ -e /dev/ipmi0 ] || [ -e /dev/ipmi/0 ] || [ -e /dev/ipmidev/0 ] || $p timeout 20 modprobe -a ipmi_si ipmi_devintf >/dev/null 2>&1 </dev/null
+        exit 0
+        """;
+
     /// <summary>
     /// Each section starts with a "@@name" line. Every command is a local query: `ip route show`
     /// reads the routing table, `ss`/`netstat` list sockets, and nothing probes other machines.
@@ -72,24 +129,7 @@ internal static class InternalScan
         # Only root may read it on most systems; sudo is tried only where it needs no password.
         f=/sys/class/dmi/id/product_serial
         if [ -r "$f" ]; then cat "$f"; elif [ -e "$f" ]; then sudo -n cat "$f" 2>/dev/null || echo '(unreadable)'; fi
-        s idrac
-        # A Dell server's own iDRAC, asked over the server's internal bus (IPMI, or Dell's racadm), as root.
-        # Only what's installed is used, and no driver is loaded.
-        case "$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null)" in Dell*)
-          printf 'model %s\n' "$(cat /sys/class/dmi/id/product_name 2>/dev/null)"
-          p=''; [ "$(id -u)" = 0 ] || p='sudo -n'
-          command -v timeout >/dev/null 2>&1 && t='timeout 10' || t=''
-          i=''; for c in "$(command -v ipmitool 2>/dev/null)" /usr/bin/ipmitool /usr/sbin/ipmitool /sbin/ipmitool; do [ -n "$i" ] || { [ -x "$c" ] && i=$c; }; done
-          r=''; for c in "$(command -v racadm 2>/dev/null)" /opt/dell/srvadmin/bin/idracadm7 /opt/dell/srvadmin/sbin/racadm; do [ -n "$r" ] || { [ -x "$c" ] && r=$c; }; done
-          if [ -z "$i$r" ]; then echo notool
-          elif ! $p true 2>/dev/null; then echo noroot
-          else
-            a=''
-            [ -z "$i" ] || a=$($p $t "$i" lan print 1 2>/dev/null | sed -n 's/^IP Address  *: *\([0-9.]*\).*/\1/p' | head -n 1)
-            case "$a" in ''|0.0.0.0) [ -z "$r" ] || a=$($p $t "$r" getniccfg 2>/dev/null | sed -n 's/^IP Address  *= *\([0-9.]*\).*/\1/p' | head -n 1) ;; esac
-            printf 'address %s\n' "$a"
-          fi ;;
-        esac
+        """ + "\n" + IdracSection + "\n" + """
         s libvirtvms
         if command -v virsh >/dev/null 2>&1; then
           v='virsh -r -c qemu:///system'; $v uri >/dev/null 2>&1 || v='virsh -c qemu:///system'
@@ -147,9 +187,17 @@ internal static class InternalScan
 
     /// <param name="reachedAt">The address NKeeper reached the host on (Windows' network adapters are matched to it).</param>
     /// <param name="captureSeconds">How long to watch for new outgoing connections afterwards (Linux only); 0 not to.</param>
-    public static async Task<ScanFindings> RunAsync(SshClient client, string reachedAt, int captureSeconds, CancellationToken cancellationToken)
+    /// <param name="beforeInstall">Called before installing ipmitool on a PowerEdge that needs it; null not to install it.</param>
+    public static async Task<ScanFindings> RunAsync(
+        SshClient client, string reachedAt, int captureSeconds, Func<Task>? beforeInstall, CancellationToken cancellationToken)
     {
         var findings = await RunScriptAsync(client, reachedAt, cancellationToken);
+        if (beforeInstall is not null && findings.NeedsIpmitool)
+        {
+            await beforeInstall();
+            findings = await InstallIpmitoolAsync(client, findings, cancellationToken);
+        }
+
         // Windows hosts were scanned by WindowsSshScan: their findings have no own addresses to tell connections by.
         if (captureSeconds <= 0 || findings.OwnAddresses.Count == 0)
         {
@@ -163,6 +211,45 @@ internal static class InternalScan
             Connections = ConnectionCapture.Distinct([.. findings.Connections, .. captured]),
             Notes = problem is null ? findings.Notes : [.. findings.Notes, problem],
         };
+    }
+
+    private static async Task<ScanFindings> InstallIpmitoolAsync(SshClient client, ScanFindings findings, CancellationToken cancellationToken)
+    {
+        string result;
+        try
+        {
+            (_, result, _) = await SshScript.RunAsync(client, $"exec sh -c {SshScript.Quote(IpmitoolScript)}", InstallTimeout, "Installing ipmitool", cancellationToken);
+        }
+        catch (SessionException ex) when (ex.Code == SessionErrorCodes.Timeout)
+        {
+            return findings with { Notes = [.. findings.Notes, "Installing ipmitool didn't finish in time."] };
+        }
+
+        var (_, idrac, _) = await SshScript.RunAsync(
+            client, $"exec sh -c {SshScript.Quote(SectionFunction + "\n" + IdracSection)}", CommandTimeout, "Reading the iDRAC's address", cancellationToken);
+        return AfterInstall(findings, result, idrac);
+    }
+
+    /// <summary>The findings with what installing ipmitool did, and the iDRAC's address read again.</summary>
+    internal static ScanFindings AfterInstall(ScanFindings findings, string result, string idracOutput)
+    {
+        var notes = findings.Notes.Where(n => !n.StartsWith(IdracNote, StringComparison.Ordinal)).ToList();
+        var lines = result.Split('\n').Select(l => l.Trim()).ToList();
+        if (lines.Contains("installed"))
+        {
+            notes.Add("ipmitool was installed on this host, to read its iDRAC's address.");
+        }
+        else if (lines.Contains("nomanager"))
+        {
+            notes.Add("ipmitool couldn't be installed: this host has none of apt, dnf, yum and zypper.");
+        }
+        else if (lines.FirstOrDefault(l => l.StartsWith("failed", StringComparison.Ordinal)) is { } failed)
+        {
+            notes.Add($"ipmitool couldn't be installed: {(failed.Length > 7 ? failed[7..] : "the package manager gave no reason")}");
+        }
+
+        var address = IdracAddress(Lines(Sections(idracOutput), "idrac"), notes);
+        return findings with { IdracAddress = address, NeedsIpmitool = address is null, Notes = notes };
     }
 
     private static async Task<ScanFindings> RunScriptAsync(SshClient client, string reachedAt, CancellationToken cancellationToken)
@@ -295,6 +382,8 @@ internal static class InternalScan
 
         var virtualization = First(sections, "virt") is { } virt && virt != "none" ? virt : null;
         var guests = ParseGuests(sections, notes);
+        var idracLines = Lines(sections, "idrac");
+        var idracAddress = virtualization is null ? IdracAddress(idracLines, notes) : null;
         var guestListIncomplete = Lines(sections, "libvirtvms").Contains("unreadable") || Lines(sections, "proxmox").Contains("unreadable");
         var neighbors = ParseNeighbors(sections, OwnAddresses(sections, serverIp, clientIp), notes);
         // Only the host's interfaces: NKeeper's own address (the SSH client) is a real destination.
@@ -311,7 +400,8 @@ internal static class InternalScan
             ClusterNodes = clusterNodes,
             Connections = connections,
             OwnAddresses = ownAddresses,
-            IdracAddress = virtualization is null ? IdracAddress(Lines(sections, "idrac"), notes) : null,
+            IdracAddress = idracAddress,
+            NeedsIpmitool = virtualization is null && idracAddress is null && IsPowerEdge(idracLines) && !idracLines.Contains("noroot"),
             ProxmoxCluster = Lines(sections, "proxmox").Select(l => l.Split('	', 2)).FirstOrDefault(f => f[0] == "cluster" && f.Length == 2)?[1].Trim() is { Length: > 0 } cluster
                 ? cluster[..Math.Min(cluster.Length, HostTag.ValueMaxLength)]
                 : null,
@@ -332,23 +422,26 @@ internal static class InternalScan
         return mib is > 0 and <= int.MaxValue ? (int)mib : null;
     }
 
+    private const string IdracNote = "This is a Dell server, but its iDRAC";
+
+    private static bool IsPowerEdge(List<string> idracLines) => idracLines.Any(l => l.StartsWith("model PowerEdge", StringComparison.OrdinalIgnoreCase));
+
     /// <summary>
     /// A Dell server's iDRAC address, or null. When it couldn't be read, a note says how to get it, but only
     /// for PowerEdge servers: Dell's desktops have no iDRAC.
     /// </summary>
     private static string? IdracAddress(List<string> lines, List<string> notes)
     {
-        string? Value(string key) => lines.FirstOrDefault(l => l.StartsWith(key + " ", StringComparison.Ordinal))?[(key.Length + 1)..].Trim();
-        if (Value("address") is { } address && IPAddress.TryParse(address, out var ip) && ip.ToString() == address && ConnectionCapture.IsWorthKeeping(address))
+        if (lines.FirstOrDefault(l => l.StartsWith("address ", StringComparison.Ordinal))?[8..].Trim() is { } address && IPAddress.TryParse(address, out var ip) && ip.ToString() == address && ConnectionCapture.IsWorthKeeping(address))
         {
             return address;
         }
 
-        if (Value("model")?.StartsWith("PowerEdge", StringComparison.OrdinalIgnoreCase) == true)
+        if (IsPowerEdge(lines))
         {
-            notes.Add(lines.Contains("notool") ? "This is a Dell server, but its iDRAC's address couldn't be read: that needs ipmitool on the server (e.g. apt install ipmitool, or dnf install ipmitool)."
-                : lines.Contains("noroot") ? "This is a Dell server, but its iDRAC's address can only be read as root: scan as root, or as a user who may use sudo."
-                : "This is a Dell server, but its iDRAC didn't give an address: it may have no network set up, or the server's IPMI driver isn't loaded (modprobe ipmi_si ipmi_devintf).");
+            notes.Add(lines.Contains("notool") ? IdracNote + "'s address couldn't be read: that needs ipmitool on the server (e.g. apt install ipmitool, or dnf install ipmitool). A scan installs it when its option for that is ticked."
+                : lines.Contains("noroot") ? IdracNote + "'s address can only be read as root: scan as root, or as a user who may use sudo."
+                : IdracNote + " didn't give an address: it may have no network set up, or the server's IPMI driver isn't loaded (modprobe ipmi_si ipmi_devintf).");
         }
 
         return null;
