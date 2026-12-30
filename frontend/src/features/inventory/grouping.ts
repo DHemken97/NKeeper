@@ -4,8 +4,8 @@ import { formatAccount, PROTOCOL_INFO, primaryAddress, type Host } from './types
 
 /**
  * What hosts can be grouped by: a tag name, the operating system (the `os` tag scans record), the
- * services hosts offer, the usernames of their credentials, the host VMs run on, or whether they
- * are physical or virtual.
+ * services hosts offer, the usernames of their credentials, the host VMs run on, whether they
+ * are physical or virtual, or their IPv4 address up to its 1st, 2nd, 3rd or 4th octet.
  */
 export type GroupKey =
   | { kind: 'tag'; name: string }
@@ -14,6 +14,14 @@ export type GroupKey =
   | { kind: 'username' }
   | { kind: 'hypervisor' }
   | { kind: 'machine' }
+  | { kind: IpOctetKind }
+
+type IpOctetKind = 'ip1' | 'ip2' | 'ip3' | 'ip4'
+
+/** How many of the address's octets each IP grouping keeps. */
+const IP_OCTETS: Record<IpOctetKind, number> = { ip1: 1, ip2: 2, ip3: 3, ip4: 4 }
+
+const isIpOctet = (key: GroupKey): key is { kind: IpOctetKind } => key.kind in IP_OCTETS
 
 export type HostSort = 'name' | 'address' | 'updated'
 
@@ -24,6 +32,10 @@ const FIELDS = {
   username: { code: '@username', label: 'Username', missing: 'No username' },
   hypervisor: { code: '@runs-on', label: 'Runs on', missing: 'Not on a known host' },
   machine: { code: '@machine', label: 'Physical or VM', missing: '' },
+  ip1: { code: '@ip1', label: 'IP 1st octet', missing: 'No IPv4 address' },
+  ip2: { code: '@ip2', label: 'IP 2nd octet', missing: 'No IPv4 address' },
+  ip3: { code: '@ip3', label: 'IP 3rd octet', missing: 'No IPv4 address' },
+  ip4: { code: '@ip4', label: 'IP 4th octet', missing: 'No IPv4 address' },
 } as const
 
 type FieldKind = keyof typeof FIELDS
@@ -97,6 +109,10 @@ interface Context {
  * whose host isn't known have no group.
  */
 function valuesFor(host: Host, key: GroupKey, { names, hypervisors }: Context): { key: string; label: string }[] {
+  if (isIpOctet(key)) {
+    const prefix = ipv4Prefix(host.ipAddress, IP_OCTETS[key.kind])
+    return prefix ? [{ key: prefix, label: prefix }] : []
+  }
   if (key.kind === 'service') {
     return [...new Set(host.services.map((s) => PROTOCOL_INFO[s.protocol].label))].map((label) => ({ key: label.toLowerCase(), label }))
   }
@@ -122,6 +138,18 @@ function valuesFor(host: Host, key: GroupKey, { names, hypervisors }: Context): 
   return effectiveTags(host)
     .filter((t) => t.name.toLowerCase() === name)
     .map((t) => ({ key: (t.value ?? '').toLowerCase(), label: t.value || '(no value)' }))
+}
+
+/**
+ * An IPv4 address up to its nth octet, the rest as "x": with 3, 10.20.30.40 is "10.20.30.x".
+ * Null for no address, a hostname or an IPv6 address. Leading zeros are dropped (010 is 10).
+ */
+export function ipv4Prefix(address: string | null | undefined, octets: number): string | null {
+  const parts = address?.trim().split('.') ?? []
+  if (parts.length !== 4 || !parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) <= 255)) {
+    return null
+  }
+  return [...parts.slice(0, octets).map((p) => String(Number(p))), ...Array<string>(4 - octets).fill('x')].join('.')
 }
 
 function missingLabel(key: GroupKey): string {

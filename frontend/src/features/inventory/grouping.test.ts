@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildTree, sortHosts, tagNames, type TreeGroup, type TreeNode } from './grouping'
+import { buildTree, ipv4Prefix, sortHosts, tagNames, type TreeGroup, type TreeNode } from './grouping'
 import { matchesSearch, parseSearch, tagSearchTerm } from './search'
 import { primaryAddress, type Host, type HostTag, type ServiceProtocol } from './types'
 
@@ -84,6 +84,44 @@ describe('buildTree', () => {
       })
     collect(tree)
     expect(new Set(ids).size).toBe(ids.length)
+  })
+
+  it('groups by the IPv4 address up to an octet, in numeric order, without hostnames or IPv6', () => {
+    const addressed = sortHosts(
+      [
+        host('a', [], { ipAddress: '10.20.30.40' }),
+        host('b', [], { ipAddress: '10.20.31.5' }),
+        host('c', [], { ipAddress: '10.3.0.1' }),
+        host('d', [], { ipAddress: '192.168.1.10' }),
+        host('e', [], { ipAddress: 'fd00::1' }),
+        host('f'),
+      ],
+      'name',
+    )
+
+    expect(outline(buildTree(addressed, [{ kind: 'ip1' }]))).toEqual([
+      '10.x.x.x (3)',
+      ['a', 'b', 'c'],
+      '192.x.x.x (1)',
+      ['d'],
+      'No IPv4 address (2)',
+      ['e', 'f'],
+    ])
+    expect(outline(buildTree(addressed, [{ kind: 'ip2' }, { kind: 'ip3' }])).slice(0, 4)).toEqual([
+      '10.3.x.x (1)',
+      ['10.3.0.x (1)', ['c']],
+      '10.20.x.x (2)',
+      ['10.20.30.x (1)', ['a'], '10.20.31.x (1)', ['b']],
+    ])
+    expect(outline(buildTree(addressed, [{ kind: 'ip4' }]))[0]).toBe('10.3.0.1 (1)')
+  })
+
+  it('reads IPv4 prefixes strictly', () => {
+    expect(ipv4Prefix('010.001.2.3', 2)).toBe('10.1.x.x')
+    expect(ipv4Prefix(' 10.0.0.1 ', 4)).toBe('10.0.0.1')
+    expect(ipv4Prefix('10.0.0.256', 1)).toBeNull()
+    expect(ipv4Prefix('host.example.com', 1)).toBeNull()
+    expect(ipv4Prefix(null, 1)).toBeNull()
   })
 
   it('groups by service', () => {
