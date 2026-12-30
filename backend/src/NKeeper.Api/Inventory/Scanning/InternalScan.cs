@@ -96,6 +96,8 @@ internal static class InternalScan
         s addresses; ip -o addr show 2>/dev/null
         s macs; for i in /sys/class/net/*; do [ -r "$i/address" ] && printf '%s %s\n' "${i##*/}" "$(cat "$i/address")"; done 2>/dev/null
         s vlans; ip -d -o link show type vlan 2>/dev/null
+        # What VLAN each bridge port puts its machine's untagged traffic on (VLAN-aware bridges).
+        s bridgevlans; bridge vlan show 2>/dev/null | awk 'NF && !/^[ \t]/ { n = $1 } { for (i = 2; i <= NF; i++) if ($i == "PVID") print n, $(i - 1) }'
         s route; ip route show default 2>/dev/null
         s listening; ss -Hltn 2>/dev/null || netstat -ltn 2>/dev/null
         # Open TCP connections, for the ones this host opened (the dependency map).
@@ -139,13 +141,21 @@ internal static class InternalScan
           for u in $l; do
             # Addresses come from the node's own DHCP leases and ARP table (local reads); vCPUs and
             # memory (KiB) are what the domain is given. VLAN tags are in its definition (Open vSwitch).
+            c=$($v domiflist "$u" 2>/dev/null | awk 'NR > 2 && $5 ~ /:/ { print $1, $2, $3, $5 }')
             a=$( { $v domifaddr "$u" --source lease; $v domifaddr "$u" --source arp; } 2>/dev/null | awk '$3 ~ /^ipv/')
-            printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$u" "$($v domname "$u" 2>/dev/null)" "$($v domstate "$u" 2>/dev/null | head -n 1)" \
-              "$($v domiflist "$u" 2>/dev/null | awk 'NR > 2 && $5 ~ /:/ { printf "%s,", $5 }')" \
+            printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$u" "$($v domname "$u" 2>/dev/null)" "$($v domstate "$u" 2>/dev/null | head -n 1)" \
+              "$(printf '%s\n' "$c" | awk 'NF { printf "%s,", $4 }')" \
               "$(printf '%s\n' "$a" | awk 'NF { split($4, a, "/"); printf "%s,", a[1] }')" \
               "$($v dominfo "$u" 2>/dev/null | awk -F': *' '/^CPU\(s\)/ { c = $2 } /^Max memory/ { split($2, m, " ") } END { printf "%s\t%s", c, m[1] }')" \
               "$(printf '%s\n' "$a" | awk 'NF { printf "%s=%s,", $2, $4 }')" \
-              "$($v dumpxml "$u" 2>/dev/null | awk -F"['\"]" '/<interface / { m = ""; n = 0 } /<mac address=/ { m = $2 } /<tag id=/ { t = $2; n++ } /<\/interface>/ && n == 1 { printf "%s=%s,", m, t; n = 0 }')"
+              "$($v dumpxml "$u" 2>/dev/null | awk -F"['\"]" '/<interface / { m = ""; n = 0 } /<mac address=/ { m = $2 } /<tag id=/ { t = $2; n++ } /<\/interface>/ && n == 1 { printf "%s=%s,", m, t; n = 0 }')" \
+              "$(printf '%s\n' "$c" | while read -r i t b m; do
+                # Each card's port on the host, and the bridge (or interface) it's connected to.
+                [ -n "$m" ] || continue
+                if [ -e "/sys/class/net/$i/master" ]; then b=$(basename "$(readlink "/sys/class/net/$i/master")")
+                elif [ "$t" = network ]; then b=; fi
+                printf '%s=%s|%s,' "$m" "$i" "$b"
+              done)"
           done
         fi
         s proxmox
@@ -410,7 +420,7 @@ internal static class InternalScan
             ClusterNodes = clusterNodes,
             Connections = connections,
             OwnAddresses = ownAddresses,
-            Interfaces = HostInterfaces.ToResponse(ScannedInterfaces.OnLinux(Lines(sections, "addresses"), Lines(sections, "macs"), Lines(sections, "vlans"))),
+            Interfaces = HostInterfaces.ToResponse(ScannedInterfaces.OnLinux(Lines(sections, "addresses"), Lines(sections, "macs"), Lines(sections, "vlans"), Lines(sections, "route"), Lines(sections, "neighbors"))),
             IdracAddress = idracAddress,
             NeedsIpmitool = virtualization is null && idracAddress is null && IsPowerEdge(idracLines) && !idracLines.Contains("noroot"),
             ProxmoxCluster = Lines(sections, "proxmox").Select(l => l.Split('	', 2)).FirstOrDefault(f => f[0] == "cluster" && f.Length == 2)?[1].Trim() is { Length: > 0 } cluster
@@ -481,10 +491,11 @@ internal static class InternalScan
     private static int? PositiveInt(string? value) =>
         int.TryParse(value?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number > 0 ? number : null;
 
-    /// <summary>libvirt domains ("uuid\tname\tstate\tmac,\tip,\tvcpus\tKiB\tmac=ip,\tmac=vlan,") and Proxmox VMs/containers ("vm\tkind\tnode\tid\tname\tmac,\tip,\tcores\tsockets\tMiB\tnetN: ...;ipconfigN: ...;").</summary>
+    /// <summary>libvirt domains ("uuid\tname\tstate\tmac,\tip,\tvcpus\tKiB\tmac=ip,\tmac=vlan,\tmac=port|bridge,") and Proxmox VMs/containers ("vm\tkind\tnode\tid\tname\tmac,\tip,\tcores\tsockets\tMiB\tnetN: ...;ipconfigN: ...;").</summary>
     private static List<ScannedGuest> ParseGuests(Dictionary<string, List<string>> sections, List<string> notes)
     {
         var guests = new List<ScannedGuest>();
+        var bridges = new BridgeVlans(Lines(sections, "vlans"), Lines(sections, "bridgevlans"));
         foreach (var line in Lines(sections, "libvirtvms"))
         {
             var fields = line.Split('\t');
@@ -498,7 +509,7 @@ internal static class InternalScan
                     CpuCores = PositiveInt(fields.ElementAtOrDefault(5)),
                     MemoryMiB = memoryKib is >= 1024 ? memoryKib / 1024 : null,
                     Interfaces = HostInterfaces.ToResponse(ScannedInterfaces.OnLibvirt(
-                        Macs(fields.ElementAtOrDefault(3)), fields.ElementAtOrDefault(7), fields.ElementAtOrDefault(8))),
+                        Macs(fields.ElementAtOrDefault(3)), fields.ElementAtOrDefault(7), fields.ElementAtOrDefault(8), fields.ElementAtOrDefault(9), bridges)),
                 });
             }
         }
@@ -531,7 +542,9 @@ internal static class InternalScan
                     ? PositiveInt(fields.ElementAtOrDefault(7))
                     : (PositiveInt(fields.ElementAtOrDefault(7)) ?? 1) * (PositiveInt(fields.ElementAtOrDefault(8)) ?? 1),
                 MemoryMiB = PositiveInt(fields.ElementAtOrDefault(9)),
-                Interfaces = HostInterfaces.ToResponse(ScannedInterfaces.OnProxmox(fields.ElementAtOrDefault(10))),
+                Interfaces = HostInterfaces.ToResponse(ScannedInterfaces.OnProxmox(
+                    // Another node's bridges aren't known.
+                    fields.ElementAtOrDefault(10), string.Equals(node, localNode, StringComparison.OrdinalIgnoreCase) ? bridges : null)),
             });
         }
 

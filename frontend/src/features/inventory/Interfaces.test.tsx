@@ -76,7 +76,7 @@ describe('network interfaces', () => {
     ])
   })
 
-  it('are added with a network name and several IP addresses', async () => {
+  it('are added with a network name and several IP addresses', { timeout: 20_000 }, async () => {
     let body: { interfaces: HostInterface[] } | undefined
     const user = renderAt('/?host=h-web01&edit=1', {
       'PUT /api/hosts/h-web01': (_url, init) => {

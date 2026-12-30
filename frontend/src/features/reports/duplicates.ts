@@ -1,4 +1,5 @@
 import { effectiveTags } from '../inventory/inheritance'
+import { createLocator, type HostLocator } from '../inventory/locations'
 import { OS_TAG } from '../inventory/scanProposals'
 import type { Host } from '../inventory/types'
 
@@ -36,9 +37,10 @@ const FIELDS: { field: Field; read: (h: Host) => string | null; label: string }[
  * Whether two hosts are the same machine, and by what. The first field both have decides, in the order
  * MAC address, IP address, hostname, name: two hosts with different MAC addresses are different machines even
  * when their names match. Hosts reached through different jump hosts can share a private address, so for
- * them only a MAC address counts.
+ * them only a MAC address counts. So can hosts at different locations (see locations.ts), which are different
+ * machines; copies of a VM there can even have the same MAC address.
  */
-export function sameMachine(a: Host, b: Host): { label: string; value: string } | null {
+export function sameMachine(a: Host, b: Host, locator: HostLocator = createLocator([a, b], null)): { label: string; value: string } | null {
   for (const { field, read, label } of FIELDS) {
     const x = read(a)
     const y = read(b)
@@ -46,6 +48,9 @@ export function sameMachine(a: Host, b: Host): { label: string; value: string } 
       continue
     }
     if (field !== 'mac' && (a.jumpHostId ?? null) !== (b.jumpHostId ?? null)) {
+      return null
+    }
+    if (x === y && (field !== 'mac' || (a.isVirtualMachine && b.isVirtualMachine)) && locator.compare(a, b, field === 'ip' ? x : null) === 'different') {
       return null
     }
     // Shown as one of them has it (the name and hostname with their capitals).
@@ -56,7 +61,7 @@ export function sameMachine(a: Host, b: Host): { label: string; value: string } 
 }
 
 /** Groups of hosts that look like duplicates, most hosts first, then by name. */
-export function findDuplicates(hosts: Host[]): DuplicateGroup[] {
+export function findDuplicates(hosts: Host[], locator: HostLocator = createLocator(hosts, null)): DuplicateGroup[] {
   // Only hosts sharing a value can match: compare within each value's bucket.
   const buckets = new Map<string, Host[]>()
   for (const host of hosts) {
@@ -88,7 +93,7 @@ export function findDuplicates(hosts: Host[]): DuplicateGroup[] {
           continue
         }
         compared.add(pair)
-        const match = sameMachine(a, b)
+        const match = sameMachine(a, b, locator)
         if (match) {
           const [ra, rb] = [root(a.id), root(b.id)]
           parent.set(ra, rb)

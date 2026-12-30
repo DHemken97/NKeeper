@@ -16,6 +16,8 @@ export interface InventoryLimits {
   bulkRdpScanParallel: number
   /** The networks whose connections scans record, e.g. "10.0.0.0/8, 192.168.0.0/16"; null records every connection. */
   connectionNetworks: string | null
+  /** The tags that say where a host is, e.g. "datacenter, site": the same IP address can exist at each location. Null: addresses are unique. */
+  locationTags: string | null
   updatedAtUtc: string | null
   ceilingServices: number
   ceilingCredentials: number
@@ -36,6 +38,7 @@ export const DEFAULT_LIMITS: InventoryLimits = {
   bulkScanParallel: 4,
   bulkRdpScanParallel: 2,
   connectionNetworks: null,
+  locationTags: null,
   updatedAtUtc: null,
   ceilingServices: 1000,
   ceilingCredentials: 1000,
@@ -59,6 +62,7 @@ export const limitsApi = {
       | 'bulkScanParallel'
       | 'bulkRdpScanParallel'
       | 'connectionNetworks'
+      | 'locationTags'
     >,
   ) =>
     api.put<InventoryLimits>('/api/admin/limits', { body: input }),

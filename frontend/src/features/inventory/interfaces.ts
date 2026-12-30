@@ -53,6 +53,7 @@ function combine(current: HostInterface, found: HostInterface): HostInterface {
       const known = current.addresses.find((c) => bareIp(c.address) === bareIp(a.address))
       return { address: a.address, natAddress: known?.natAddress ?? a.natAddress }
     }),
+    gatewayMac: found.gatewayMac ?? current.gatewayMac ?? null,
   }
 }
 
@@ -61,6 +62,7 @@ const describe = (nic: HostInterface) =>
     nic.addresses.map((a) => (a.natAddress ? `${a.address} (reached as ${a.natAddress})` : a.address)).join(', '),
     nic.vlanId ? `VLAN ${nic.vlanId}` : null,
     nic.networkName,
+    nic.gatewayMac ? `gateway ${nic.gatewayMac}` : null,
   ]
     .filter(Boolean)
     .join(' · ')
@@ -107,5 +109,6 @@ const normal = (nic: HostInterface) => [
   nic.macAddress,
   nic.networkName,
   nic.vlanId ?? null,
+  nic.gatewayMac ?? null,
   nic.addresses.map((a) => `${a.address.toLowerCase()} ${a.natAddress ?? ''}`).sort(),
 ]

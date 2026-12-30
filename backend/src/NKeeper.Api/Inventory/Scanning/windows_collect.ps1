@@ -101,9 +101,11 @@ try {
     $result = @{}
     $result['system'] = Get-Rows 'root\cimv2' 'SELECT DNSHostName, Name, Manufacturer, Model, NumberOfLogicalProcessors, TotalPhysicalMemory FROM Win32_ComputerSystem'
     $result['os'] = Get-Rows 'root\cimv2' 'SELECT Caption, Version FROM Win32_OperatingSystem'
-    $result['adapters'] = Get-Rows 'root\cimv2' 'SELECT InterfaceIndex, IPAddress, IPSubnet, MACAddress, Description FROM Win32_NetworkAdapterConfiguration WHERE IPEnabled = TRUE'
+    $result['adapters'] = Get-Rows 'root\cimv2' 'SELECT InterfaceIndex, IPAddress, IPSubnet, DefaultIPGateway, MACAddress, Description FROM Win32_NetworkAdapterConfiguration WHERE IPEnabled = TRUE'
     # The adapters' own names ("Ethernet 2") and VLANs; needs Windows 8 / Server 2012 or later.
     try { $result['netAdapters'] = Get-Rows 'root\StandardCimv2' 'SELECT InterfaceIndex, Name, VlanID FROM MSFT_NetAdapter' } catch { $result['netAdapters'] = @() }
+    # The neighbour (ARP) table Windows already has, for the default gateways' MAC addresses.
+    try { $result['netNeighbors'] = Get-Rows 'root\StandardCimv2' 'SELECT InterfaceIndex, IPAddress, LinkLayerAddress FROM MSFT_NetNeighbor WHERE AddressFamily = 2' } catch { $result['netNeighbors'] = @() }
     $result['users'] = Get-Rows 'root\cimv2' 'SELECT Name, FullName, SID FROM Win32_UserAccount WHERE LocalAccount = TRUE AND Disabled = FALSE AND Lockout = FALSE'
     try { $result['bios'] = Get-Rows 'root\cimv2' 'SELECT SerialNumber FROM Win32_BIOS' } catch { $result['bios'] = @() }
     try { $result['memory'] = Get-Rows 'root\cimv2' 'SELECT Capacity FROM Win32_PhysicalMemory' } catch { $result['memory'] = @() }

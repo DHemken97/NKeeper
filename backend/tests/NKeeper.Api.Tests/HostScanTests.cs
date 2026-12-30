@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using NKeeper.Api.Contracts.Inventory;
+using NKeeper.Api.Inventory;
 using NKeeper.Api.Inventory.Scanning;
 using NKeeper.Api.RemoteSessions;
 using NKeeper.Api.Tests.Infrastructure;
@@ -175,7 +176,7 @@ public sealed class HostScanTests(PostgresServerFixture postgres, SshServerFixtu
         var db = Host("db", "10.0.0.50", null);
         ScannedNeighbor Seen(string ip, string mac) => new(ip, mac);
 
-        var matched = NeighborMatcher.Match("web01", [Seen("10.0.0.1", "11:11:11:11:11:11"), Seen("10.0.0.50", "DE:AD:BE:EF:00:50"), Seen("10.0.0.99", "DE:AD:BE:EF:00:99")], [router, db]);
+        var matched = NeighborMatcher.Match(Guid.NewGuid(), "web01", [Seen("10.0.0.1", "11:11:11:11:11:11"), Seen("10.0.0.50", "DE:AD:BE:EF:00:50"), Seen("10.0.0.99", "DE:AD:BE:EF:00:99")], [router, db], HostLocations.None);
 
         // MAC wins over IP: the router matches on its IP only when the MAC doesn't, so here it's by IP.
         Assert.Equal(router.Id, matched[0].HostId);
@@ -193,7 +194,7 @@ public sealed class HostScanTests(PostgresServerFixture postgres, SshServerFixtu
         var host = new GuestMatcher.Candidate(Guid.NewGuid(), "moved", null, "AA:BB:CC:00:00:01", false, null, null, true, IpAddress: "10.0.0.2");
 
         // The neighbour's MAC is this host's, but at a different IP: MAC still wins.
-        var matched = NeighborMatcher.Match("web01", [new ScannedNeighbor("10.0.0.9", "AA:BB:CC:00:00:01")], [host]);
+        var matched = NeighborMatcher.Match(Guid.NewGuid(), "web01", [new ScannedNeighbor("10.0.0.9", "AA:BB:CC:00:00:01")], [host], HostLocations.None);
 
         Assert.Equal(host.Id, matched[0].HostId);
         Assert.Equal("mac", matched[0].MatchedBy);

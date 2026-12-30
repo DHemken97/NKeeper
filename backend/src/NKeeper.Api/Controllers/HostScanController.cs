@@ -106,7 +106,7 @@ public sealed class HostScanController(HostAccess access) : ControllerBase
                 findings = findings with
                 {
                     Guests = guests,
-                    Neighbors = findings.Neighbors.Count > 0 ? NeighborMatcher.Match(scannedName, findings.Neighbors, candidates) : findings.Neighbors,
+                    Neighbors = findings.Neighbors.Count > 0 ? NeighborMatcher.Match(id, scannedName, findings.Neighbors, candidates, new HostLocations(await UsesLocationTagsAsync(cancellationToken))) : findings.Neighbors,
                     MissingGuests = listsGuests ? GuestMatcher.Missing(id, guests, candidates) : [],
                     ClusterNodes = findings.ClusterNodes.Count > 0
                         ? ClusterNodeMatcher.Match(id, scannedName, findings.ClusterNodes, candidates, await TaggedAsync(ClusterTag, findings.ProxmoxCluster, cancellationToken))
@@ -211,9 +211,27 @@ public sealed class HostScanController(HostAccess access) : ControllerBase
         var hosts = await access.Visible(user).AsNoTracking()
             .Select(h => new { h.Id, h.Name, h.Hostname, h.IpAddress, h.MacAddress, h.IsVirtualMachine, h.HypervisorId, h.VirtualMachineId, h.CpuCores, h.MemoryMiB, h.Interfaces })
             .ToListAsync(cancellationToken);
+        var locationTags = await LocationTagsAsync(cancellationToken);
+        var tagged = new Dictionary<Guid, (Guid? Hypervisor, IReadOnlyList<HostTag> Tags)>();
+        if (locationTags.Count > 0)
+        {
+            var upper = locationTags.Select(t => t.ToUpperInvariant()).ToList();
+            var tags = (await access.Visible(user).AsNoTracking().SelectMany(h => h.Tags).Where(t => upper.Contains(t.Name.ToUpper())).ToListAsync(cancellationToken)).ToLookup(t => t.HostId);
+            tagged = hosts.ToDictionary(h => h.Id, h => (h.IsVirtualMachine ? h.HypervisorId : null, (IReadOnlyList<HostTag>)[.. tags[h.Id]]));
+        }
+
+        IReadOnlyList<(string, string)>? LocationOf(Guid hostId) =>
+            locationTags.Count == 0 ? null : HostLocations.Effective(hostId, locationTags, id => tagged.TryGetValue(id, out var found) ? found : null);
+
         return [.. hosts.Select(h => new GuestMatcher.Candidate(
-            h.Id, h.Name, h.Hostname, h.MacAddress, h.IsVirtualMachine, h.HypervisorId, h.VirtualMachineId, manageable?.Contains(h.Id) ?? true, h.CpuCores, h.MemoryMiB, h.IpAddress, h.Interfaces))];
+            h.Id, h.Name, h.Hostname, h.MacAddress, h.IsVirtualMachine, h.HypervisorId, h.VirtualMachineId, manageable?.Contains(h.Id) ?? true, h.CpuCores, h.MemoryMiB, h.IpAddress, h.Interfaces, LocationOf(h.Id)))];
     }
+
+    /// <summary>The tags that say where a host is (Settings ▸ Limits); none when addresses are unique.</summary>
+    private async Task<IReadOnlyList<string>> LocationTagsAsync(CancellationToken cancellationToken) =>
+        (await InventoryLimits.ReadAsync(HttpContext.RequestServices.GetRequiredService<NKeeperDbContext>(), cancellationToken)).LocationTagNames();
+
+    private async Task<bool> UsesLocationTagsAsync(CancellationToken cancellationToken) => (await LocationTagsAsync(cancellationToken)).Count > 0;
 
     /// <summary>The visible hosts with the tag <paramref name="name"/>: <paramref name="value"/>; none without a value.</summary>
     // Runs as SQL: ToUpper() becomes upper(), whereas string.Equals(..., StringComparison) can't be translated.

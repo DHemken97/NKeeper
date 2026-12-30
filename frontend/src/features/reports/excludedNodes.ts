@@ -3,7 +3,7 @@ import { addressNodeId, hostNodeId } from './dependencyMap'
 
 const STORAGE_KEY = 'nkeeper.dependencyMap.excluded'
 
-/** The boxes left out of the dependency map ("h:<host id>" or "ip:<address>"), remembered in this browser. */
+/** The boxes left out of the dependency map ("h:<host id>" or "ip:<address>[@<location>]"), remembered in this browser. */
 export function readExcluded(): string[] {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]')
@@ -30,7 +30,7 @@ export function namedExclusions(ids: readonly string[], hosts: readonly Host[]):
   const names = new Map(hosts.map((h) => [hostNodeId(h.id), h.name]))
   const addressPrefix = addressNodeId('')
   return ids.flatMap((id) => {
-    const label = id.startsWith(addressPrefix) ? id.slice(addressPrefix.length) : names.get(id)
+    const label = id.startsWith(addressPrefix) ? id.slice(addressPrefix.length).replace(/@(.*)$/, ' ($1)') : names.get(id)
     return label ? [{ id, label }] : []
   })
 }

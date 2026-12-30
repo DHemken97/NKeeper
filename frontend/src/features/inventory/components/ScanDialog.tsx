@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useInventoryLimits } from '../limits'
+import { locationTagsOf } from '../locations'
 import { Alert } from '../../../components/ui/Alert'
 import { Button } from '../../../components/ui/Button'
 import { Checkbox } from '../../../components/ui/Checkbox'
@@ -10,7 +11,7 @@ import { toFormErrors } from '../../../lib/formErrors'
 import { hostsApi } from '../api/inventoryApi'
 import { toHostDraft, toHostInput } from '../drafts'
 import { CLUSTER_TAG, scanProposals, type ScanProposal } from '../scanProposals'
-import { formatMemory, PROTOCOL_INFO, primaryAddress, type Host, type HostInput, type InternalScanLogin, type HostService, type ProposedHost, type ScanFindings, type ScannedGuest } from '../types'
+import { formatMemory, PROTOCOL_INFO, primaryAddress, type Host, type HostInput, type InternalScanLogin, type HostService, type HostTag, type ProposedHost, type ScanFindings, type ScannedGuest } from '../types'
 import { DEFAULT_SSH_SCAN_CHOICES } from '../sshScanChoices'
 import { SshScanOptions } from './SshScanOptions'
 import styles from './ScanDialog.module.css'
@@ -199,7 +200,9 @@ const GROUPS: { group: ScanProposal['group']; title: string }[] = [
 ]
 
 function ScanResults({ title, host, findings, sshPort, canAddHosts, onClose, onApplied }: ScanResultsProps) {
-  const { scanUsersPreselectedUpTo } = useInventoryLimits()
+  const { scanUsersPreselectedUpTo, locationTags } = useInventoryLimits()
+  // Machines found on this host's network are where it is.
+  const here = locationTagsOf(host, locationTags)
   const proposals = useMemo(() => scanProposals(host, findings, sshPort, scanUsersPreselectedUpTo), [host, findings, sshPort, scanUsersPreselectedUpTo])
   const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set(proposals.filter((p) => p.checked).map((p) => p.key)))
   // Names typed for proposals that need one (an Oracle service seen from outside).
@@ -225,6 +228,7 @@ function ScanResults({ title, host, findings, sshPort, canAddHosts, onClose, onA
   // Neighbours NKeeper doesn't have can be added (administrators only), unticked by default; cluster nodes are added as such.
   const addableNeighbors = canAddHosts ? neighbors.filter((n) => n.newHost && !nodeAddresses.has(n.ipAddress)) : []
   const knownNeighbors = neighbors.filter((n) => n.hostId)
+  const unclearNeighbors = neighbors.filter((n) => !n.hostId && !n.newHost && n.note)
   const [chosenNeighbors, setChosenNeighbors] = useState<ReadonlySet<string>>(new Set())
   // Hosts linked here that the scan didn't find can be unlinked, unticked: the VM may only be hidden from this login.
   const missing = findings.missingGuests ?? []
@@ -283,7 +287,7 @@ function ScanResults({ title, host, findings, sshPort, canAddHosts, onClose, onA
       }
       // New nodes get the scanned node's services (not its logins) and the cluster's tag.
       for (const node of addableNodes.filter((n) => chosenNodes.has(n.name))) {
-        onApplied(await hostsApi.create(clusterNodeToInput(node.newHost!, host.services, cluster)))
+        onApplied(await hostsApi.create(clusterNodeToInput(node.newHost!, host.services, cluster, here)))
       }
       const tagged = taggableNodes.filter((n) => chosenNodes.has(n.name))
       if (cluster && tagged.length > 0) {
@@ -303,7 +307,7 @@ function ScanResults({ title, host, findings, sshPort, canAddHosts, onClose, onA
       }
       // Neighbours become plain hosts (no hypervisor), one create each.
       for (const neighbor of addableNeighbors.filter((n) => chosenNeighbors.has(n.ipAddress))) {
-        onApplied(await hostsApi.create(neighborToInput(neighbor.newHost!)))
+        onApplied(await hostsApi.create(neighborToInput(neighbor.newHost!, here)))
       }
       onClose()
     } catch (failure) {
@@ -534,7 +538,8 @@ function ScanResults({ title, host, findings, sshPort, canAddHosts, onClose, onA
             <legend className={styles.heading}>Neighbours on the network</legend>
             <p className={styles.muted}>
               Seen in this host’s neighbour (ARP) table — machines it has talked to. Each becomes a plain host with the IP and MAC address
-              found; add services and logins afterwards.
+              found{here.length > 0 ? ` and the location of ${host.name} (${here.map((t) => `${t.name}: ${t.value}`).join(', ')})` : ''}; add services and
+              logins afterwards.
             </p>
             {addableNeighbors.length > 1 ? (
               <div>
@@ -579,6 +584,19 @@ function ScanResults({ title, host, findings, sshPort, canAddHosts, onClose, onA
               {knownNeighbors.length === 1 ? '1 neighbour is' : `${knownNeighbors.length} neighbours are`} already in NKeeper:{' '}
               {knownNeighbors.map((n) => `${n.hostName} (${n.ipAddress})`).join(', ')}.
             </p>
+          </section>
+        ) : null}
+
+        {unclearNeighbors.length > 0 ? (
+          <section className={styles.group} aria-label="Unclear neighbours">
+            <h3 className={styles.heading}>Unclear neighbours</h3>
+            <ul className={styles.notes}>
+              {unclearNeighbors.map((n) => (
+                <li key={n.ipAddress}>
+                  <strong>{n.ipAddress}</strong>: {n.note}
+                </li>
+              ))}
+            </ul>
           </section>
         ) : null}
 
@@ -658,7 +676,7 @@ function ConnectionsSummary({ findings }: { findings: ScanFindings }) {
 }
 
 /** A plain host (no hypervisor) built from a neighbour NKeeper doesn't have yet. */
-function neighborToInput(proposed: ProposedHost): HostInput {
+function neighborToInput(proposed: ProposedHost, tags: HostTag[]): HostInput {
   return {
     name: proposed.name,
     hostname: proposed.hostname,
@@ -673,17 +691,17 @@ function neighborToInput(proposed: ProposedHost): HostInput {
     jumpHostId: null,
     jumpCredentialId: null,
     zabbixHostId: null,
-    tags: [],
+    tags,
     services: [],
     credentials: [],
   }
 }
 
 /** A Proxmox node NKeeper doesn't have yet: the scanned node's services (not iDRACs, each machine's own) and the cluster's tag. */
-function clusterNodeToInput(proposed: ProposedHost, services: HostService[], cluster: string | null): HostInput {
+function clusterNodeToInput(proposed: ProposedHost, services: HostService[], cluster: string | null, tags: HostTag[]): HostInput {
   return {
-    ...neighborToInput(proposed),
-    tags: cluster ? [{ name: CLUSTER_TAG, value: cluster }] : [],
+    ...neighborToInput(proposed, tags),
+    tags: [...tags.filter((t) => !cluster || t.name.toLowerCase() !== CLUSTER_TAG), ...(cluster ? [{ name: CLUSTER_TAG, value: cluster }] : [])],
     services: services.filter((s) => !s.address),
   }
 }

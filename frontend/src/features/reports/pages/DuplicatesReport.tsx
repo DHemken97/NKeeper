@@ -8,6 +8,8 @@ import { toFormErrors } from '../../../lib/formErrors'
 import { hostsApi } from '../../inventory/api/inventoryApi'
 import { useResource } from '../../inventory/hooks/useResource'
 import { withInheritedTags } from '../../inventory/inheritance'
+import { useInventoryLimits } from '../../inventory/limits'
+import { createLocator } from '../../inventory/locations'
 import type { Host } from '../../inventory/types'
 import { findDuplicates, hostOs, type DuplicateGroup } from '../duplicates'
 import styles from './Reports.module.css'
@@ -20,7 +22,8 @@ const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
  */
 export function DuplicatesReport() {
   const hosts = useResource((signal) => hostsApi.list(signal))
-  const groups = useMemo(() => findDuplicates(withInheritedTags(hosts.data ?? [])), [hosts.data])
+  const { locationTags } = useInventoryLimits()
+  const groups = useMemo(() => findDuplicates(withInheritedTags(hosts.data ?? []), createLocator(hosts.data ?? [], locationTags)), [hosts.data, locationTags])
   const [done, setDone] = useState<string | null>(null)
 
   if (hosts.error && !hosts.data) {
@@ -61,8 +64,11 @@ export function DuplicatesReport() {
       <div className={styles.duplicates}>
         <p className={styles.rowNote}>
           Hosts are duplicates when the first of these that both have matches: MAC address, IP address, hostname (without its domain), name. Two hosts
-          with different MAC addresses are never duplicates, and hosts reached through different jump hosts only match by MAC address. Combining keeps
-          one host, gives it the tags, services, credentials and missing details of the others, moves their VMs, jump-host links and access grants to
+          with different MAC addresses are never duplicates, and hosts reached through different jump hosts only match by MAC address.{' '}
+          {locationTags
+            ? `Hosts at different locations (by their tags: ${locationTags}) aren’t duplicates either.`
+            : 'If your sites use the same IP addresses, choose the tags that tell them apart in Settings ▸ Limits.'}{' '}
+          Combining keeps one host, gives it the tags, services, credentials and missing details of the others, moves their VMs, jump-host links and access grants to
           it, and deletes them.
         </p>
         {done ? <Alert variant="info">{done}</Alert> : null}

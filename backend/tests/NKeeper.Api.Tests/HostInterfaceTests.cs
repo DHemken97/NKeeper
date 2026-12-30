@@ -43,7 +43,8 @@ public sealed class ScannedInterfaceTests
             [
                 @"3: eth0.20@eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT\    link/ether bc:24:11:00:00:01 brd ff:ff:ff:ff:ff:ff promiscuity 0 \    vlan protocol 802.1Q id 20 <REORDER_HDR> addrgenmode eui64",
                 @"8: eno1.30@eno1: <BROADCAST,MULTICAST,UP> mtu 1500 qdisc noqueue master vmbr30 state UP\    link/ether bc:24:11:00:00:02 brd ff:ff:ff:ff:ff:ff promiscuity 1 \    vlan protocol 802.1Q id 30 <REORDER_HDR>",
-            ]);
+            ],
+            [], []);
 
         AssertSame(
             [
@@ -60,26 +61,26 @@ public sealed class ScannedInterfaceTests
         AssertSame(
             [Nic(null, Mac1, null, 20, "10.0.0.5/24"), Nic(null, Mac2, null, null)],
             ScannedInterfaces.OnProxmox(
-                "net0: virtio=bc:24:11:00:00:01,bridge=vmbr0,firewall=1,tag=20;net1: e1000=BC:24:11:00:00:02,bridge=vmbr1;ipconfig0: ip=10.0.0.5/24,gw=10.0.0.1;ipconfig1: ip=dhcp;"));
+                "net0: virtio=bc:24:11:00:00:01,bridge=vmbr0,firewall=1,tag=20;net1: e1000=BC:24:11:00:00:02,bridge=vmbr1;ipconfig0: ip=10.0.0.5/24,gw=10.0.0.1;ipconfig1: ip=dhcp;", null));
         AssertSame(
             [Nic("eth0", Mac1, null, 42, "10.0.0.53/24", "2001:db8::53/64")],
-            ScannedInterfaces.OnProxmox("net0: name=eth0,bridge=vmbr0,gw=10.0.0.1,hwaddr=BC:24:11:00:00:01,ip=10.0.0.53/24,ip6=2001:db8::53/64,tag=42,type=veth;"));
+            ScannedInterfaces.OnProxmox("net0: name=eth0,bridge=vmbr0,gw=10.0.0.1,hwaddr=BC:24:11:00:00:01,ip=10.0.0.53/24,ip6=2001:db8::53/64,tag=42,type=veth;", null));
         // A MAC address alone isn't worth an interface.
-        Assert.Empty(ScannedInterfaces.OnProxmox("net0: virtio=BC:24:11:00:00:01,bridge=vmbr0;"));
-        Assert.Empty(ScannedInterfaces.OnProxmox(null));
+        Assert.Empty(ScannedInterfaces.OnProxmox("net0: virtio=BC:24:11:00:00:01,bridge=vmbr0;", null));
+        Assert.Empty(ScannedInterfaces.OnProxmox(null, null));
     }
 
     [Fact]
     public void Libvirt_CardsHaveTheirAddressesAndVlans() =>
         AssertSame(
             [Nic(null, Mac1, null, null, "192.168.122.20/24", "10.0.0.7"), Nic(null, Mac2, null, 42)],
-            ScannedInterfaces.OnLibvirt([Mac1, Mac2], "bc:24:11:00:00:01=192.168.122.20/24,bc:24:11:00:00:01=192.168.122.20/0,bc:24:11:00:00:01=10.0.0.7/0,", "bc:24:11:00:00:02=42,"));
+            ScannedInterfaces.OnLibvirt([Mac1, Mac2], "bc:24:11:00:00:01=192.168.122.20/24,bc:24:11:00:00:01=192.168.122.20/0,bc:24:11:00:00:01=10.0.0.7/0,", "bc:24:11:00:00:02=42,", null, new BridgeVlans([], [])));
 
     [Fact]
     public void Windows_MasksArePrefixes_AndASingleAddressBehindNatIsNoted()
     {
         var found = ScannedInterfaces.OnWindows(
-            [new WindowsAdapter(4, ["192.168.1.9", "fe80::9"], ["255.255.255.0", "64"], "00:15:5D:00:00:09", "Intel(R) Ethernet")], [], "10.5.1.9");
+            [new WindowsAdapter(4, ["192.168.1.9", "fe80::9"], ["255.255.255.0", "64"], "00:15:5D:00:00:09", "Intel(R) Ethernet", [])], [], [], "10.5.1.9");
         AssertSame([new HostInterface("Intel(R) Ethernet", "00:15:5D:00:00:09", null, null, [new("192.168.1.9/24", "10.5.1.9")])], found);
         Assert.Null(ScannedInterfaces.Prefix("255.0.255.0"));
         Assert.Equal(32, ScannedInterfaces.Prefix("255.255.255.255"));

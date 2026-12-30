@@ -13,6 +13,7 @@ public sealed record InventoryLimitsResponse(
     int BulkScanParallel,
     int BulkRdpScanParallel,
     string? ConnectionNetworks,
+    string? LocationTags,
     DateTimeOffset? UpdatedAtUtc)
 {
     public int CeilingServices => InventoryLimits.CeilingServices;
@@ -31,7 +32,7 @@ public sealed record InventoryLimitsResponse(
 
     public static InventoryLimitsResponse From(InventoryLimits limits) =>
         new(limits.MaxServicesPerHost, limits.MaxCredentialsPerHost, limits.MaxTagsPerHost, limits.ScanUsersPreselectedUpTo, limits.ZipReserveGigabytes,
-            limits.BulkScanParallel, limits.BulkRdpScanParallel, limits.ConnectionNetworks, limits.UpdatedAtUtc);
+            limits.BulkScanParallel, limits.BulkRdpScanParallel, limits.ConnectionNetworks, limits.LocationTags, limits.UpdatedAtUtc);
 }
 
 public sealed record InventoryLimitsRequest : IValidatableObject
@@ -65,6 +66,13 @@ public sealed record InventoryLimitsRequest : IValidatableObject
     /// </summary>
     [StringLength(InventoryLimits.ConnectionNetworksMaxLength, ErrorMessage = "Too long: list fewer networks.")]
     public string? ConnectionNetworks { get; init; }
+
+    /// <summary>
+    /// The tags that say where a host is, separated by commas (e.g. "datacenter, site"), when the same IP
+    /// address can exist at different locations. Empty or null: addresses are unique.
+    /// </summary>
+    [StringLength(InventoryLimits.LocationTagsMaxLength, ErrorMessage = "Too long: list fewer tags.")]
+    public string? LocationTags { get; init; }
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {

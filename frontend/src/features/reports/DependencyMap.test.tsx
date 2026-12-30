@@ -6,6 +6,8 @@ import { routes } from '../../app/router'
 import { antiforgeryRoute, jsonResponse, mockFetch } from '../../test/http'
 import { AuthProvider } from '../auth/components/AuthProvider'
 import { DEFAULT_LIMITS, setInventoryLimits } from '../inventory/limits'
+import { createLocator } from '../inventory/locations'
+import { inNetworks, parseNetworks } from '../inventory/networks'
 import type { Host, HostConnection } from '../inventory/types'
 import {
   boxEdgePoint,
@@ -13,11 +15,9 @@ import {
   connectionsCsv,
   dependentsOf,
   grouper,
-  inNetworks,
   layoutMap,
   NODE_HEIGHT,
   NODE_WIDTH,
-  parseNetworks,
 } from './dependencyMap'
 
 const user = { id: 'u1', userName: 'bob', email: 'bob@example.com', roles: [], mustChangePassword: false }
@@ -102,6 +102,21 @@ describe('dependency graph', () => {
       ['HTTP (alternate) (8080/tcp)', 2],
       ['Port 9100/tcp', 3],
     ])
+  })
+
+  it('keeps locations with the same addresses apart', () => {
+    const at = (id: string, site: string, ip: string) => host(id, id, ip, { tags: [tag('site', site)] })
+    const sites = [at('web-a', 'a', '192.168.1.5'), at('db-a', 'a', '192.168.1.9'), at('web-b', 'b', '192.168.1.5'), at('db-b', 'b', '192.168.1.9')]
+    const seen = ['web-a', 'web-b'].flatMap((id) => [connection(id, '192.168.1.9', 5432, 'PostgreSQL'), connection(id, '192.168.1.1', 53, 'DNS')])
+    const locator = createLocator(sites, 'site')
+    const graph = (excluded: string[] = []) => buildDependencyGraph(sites, seen, null, [], new Set(excluded), locator)
+
+    expect(graph().edges.map((e) => `${e.from} ${e.to}`).sort()).toEqual(['h:web-a h:db-a', 'h:web-a ip:192.168.1.1@a', 'h:web-b h:db-b', 'h:web-b ip:192.168.1.1@b'])
+    expect(graph().nodes.get('ip:192.168.1.1@b')).toMatchObject({ label: '192.168.1.1 (b)', address: '192.168.1.1' })
+    const group = grouper('subnet', sites)
+    expect(new Set([...graph().nodes.values()].map(group))).toEqual(new Set(['192.168.1.0/24 · a', '192.168.1.0/24 · b']))
+    expect(graph(['ip:192.168.1.1@a']).edges.map((e) => e.to)).toEqual(['h:db-a', 'h:db-b', 'ip:192.168.1.1@b'])
+    expect(graph(['ip:192.168.1.1']).edges.map((e) => e.to)).toEqual(['h:db-a', 'h:db-b'])
   })
 
   it('leaves out connections not seen since the chosen time', () => {

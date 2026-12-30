@@ -5,6 +5,8 @@ import { Checkbox } from '../../../components/ui/Checkbox'
 import { ContextMenu, type MenuEntry } from '../../../components/ui/ContextMenu'
 import { Dialog } from '../../../components/ui/Dialog'
 import { apiWebSocketUrl } from '../../../lib/api'
+import { useInventoryLimits } from '../../inventory/limits'
+import { createLocator } from '../../inventory/locations'
 import type { Host } from '../../inventory/types'
 import { downloadCsv } from '../../reports/download'
 import {
@@ -98,16 +100,11 @@ export function ConnectionMonitorView({ session, active, hosts, onShowHost }: Co
     wantedRef.current = wantedInterval
   }, [wantedInterval])
 
-  const hostByAddress = useMemo(() => {
-    const map = new Map<string, Host>()
-    for (const host of [...(hosts ?? [])].sort((a, b) => a.name.localeCompare(b.name))) {
-      if (host.ipAddress && !map.has(host.ipAddress)) {
-        map.set(host.ipAddress, host)
-      }
-    }
-    return map
-  }, [hosts])
-  const hostName = (address: string) => hostByAddress.get(address)?.name
+  const { locationTags } = useInventoryLimits()
+  const locator = useMemo(() => createLocator(hosts ?? [], locationTags), [hosts, locationTags])
+  const monitored = hosts?.find((h) => h.id === session.request.hostId) ?? null
+  const hostAt = (address: string) => locator.resolve(monitored, address).host ?? undefined
+  const hostName = (address: string) => hostAt(address)?.name
 
   useEffect(() => {
     if (!running) {
@@ -239,7 +236,7 @@ export function ConnectionMonitorView({ session, active, hosts, onShowHost }: Co
   }
 
   function menuEntries(c: MonitoredConnection): MenuEntry[] {
-    const host = hostByAddress.get(c.remoteAddress)
+    const host = hostAt(c.remoteAddress)
     const program = c.processes[0]?.name
     const canClose = snapshot?.canClose === true && closable(c) && running
     return [
@@ -290,7 +287,7 @@ export function ConnectionMonitorView({ session, active, hosts, onShowHost }: Co
   const readAt = snapshot ? Date.parse(snapshot.atUtc) : 0
   const stopped = phase.kind === 'ended' && phase.code === 'stopped'
   const remote = (address: string, port: number) => {
-    const host = hostByAddress.get(address)
+    const host = hostAt(address)
     return (
       <>
         <span className={styles.mono}>{endpoint(address, port)}</span>

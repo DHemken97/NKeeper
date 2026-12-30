@@ -13,7 +13,8 @@ namespace NKeeper.Infrastructure.Inventory;
 /// <param name="MacAddress">Normalized as AA:BB:CC:DD:EE:FF.</param>
 /// <param name="NetworkName">The network it's on, as the users call it, e.g. "Office LAN".</param>
 /// <param name="VlanId">Its 802.1Q VLAN tag, when it has one.</param>
-public sealed record HostInterface(string? Name, string? MacAddress, string? NetworkName, int? VlanId, IReadOnlyList<HostInterfaceAddress> Addresses)
+/// <param name="GatewayMac">The MAC address of the network's default gateway, as a scan of the host found it: it tells networks with the same addresses apart.</param>
+public sealed record HostInterface(string? Name, string? MacAddress, string? NetworkName, int? VlanId, IReadOnlyList<HostInterfaceAddress> Addresses, string? GatewayMac = null)
 {
     public const int NameMaxLength = 128;
     public const int NetworkNameMaxLength = 100;

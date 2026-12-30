@@ -41,6 +41,8 @@ export interface InterfaceDraft {
   /** Kept as text so the field can be empty while typing. */
   vlanId: string
   addresses: AddressDraft[]
+  /** Found by scans; not typed in. */
+  gatewayMac: string | null
 }
 
 export interface CredentialDraft {
@@ -141,6 +143,7 @@ export function newInterfaceDraft(existing?: HostInterface): InterfaceDraft {
     networkName: existing?.networkName ?? '',
     vlanId: existing?.vlanId ? String(existing.vlanId) : '',
     addresses: existing ? existing.addresses.map((a) => newAddressDraft(a.address, a.natAddress)) : [newAddressDraft()],
+    gatewayMac: existing?.gatewayMac ?? null,
   }
 }
 
@@ -203,7 +206,7 @@ export function toCloneDraft(source: Host): HostDraft {
     serialNumber: '',
     zabbixHostId: '',
     // The copy has the same interfaces on the same networks, but not their addresses.
-    interfaces: draft.interfaces.map((i) => ({ ...i, macAddress: '', addresses: [] })),
+    interfaces: draft.interfaces.map((i) => ({ ...i, macAddress: '', addresses: [], gatewayMac: null })),
     credentials: source.credentials.map((c, i) => ({ ...newCredentialDraft(c, draft.credentials[i].serviceKeys), id: undefined, copyFrom: c.id })),
   }
 }
@@ -238,6 +241,7 @@ export function toHostInput(draft: HostDraft, version?: number): HostInput {
       networkName: blankToNull(i.networkName),
       vlanId: i.vlanId.trim() === '' ? null : Number(i.vlanId),
       addresses: i.addresses.map((a) => ({ address: a.address.trim(), natAddress: blankToNull(a.natAddress) })),
+      ...(i.gatewayMac ? { gatewayMac: i.gatewayMac } : {}),
     })),
     // Rows left completely empty are ignored rather than rejected.
     tags: draft.tags

@@ -11,7 +11,7 @@ export interface SubnetColumn {
 /** Hosts by IPv4 address: one column per /24 subnet in use, one row per last octet (0–255). */
 export interface IpGrid {
   subnets: SubnetColumn[]
-  /** The hosts at an address; more than one means a conflict. */
+  /** The hosts at an address; more than one is a conflict, unless they're at different locations. */
   at: (prefix: string, octet: number) => Host[]
   /** Last octets used in at least one subnet. */
   usedOctets: Set<number>

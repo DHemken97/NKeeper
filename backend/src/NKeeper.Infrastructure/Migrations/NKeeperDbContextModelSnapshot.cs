@@ -932,6 +932,10 @@ namespace NKeeper.Infrastructure.Migrations
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)");
 
+                    b.Property<string>("LocationTags")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
                     b.Property<int>("MaxCredentialsPerHost")
                         .HasColumnType("integer");
 

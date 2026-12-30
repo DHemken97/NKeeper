@@ -22,7 +22,8 @@ internal static class GuestMatcher
         int? CpuCores = null,
         int? MemoryMiB = null,
         string? IpAddress = null,
-        IReadOnlyList<HostInterface>? Interfaces = null);
+        IReadOnlyList<HostInterface>? Interfaces = null,
+        IReadOnlyList<(string Name, string Value)>? LocationTags = null);
 
     /// <summary>
     /// A guest is the host with its stored VM identity, else the one with one of its MAC addresses,
@@ -38,7 +39,11 @@ internal static class GuestMatcher
         foreach (var guest in guests)
         {
             var node = guest.OnScannedHost ? byId.GetValueOrDefault(scannedHostId) : Single(hosts.Where(h => HasName(h, guest.Node)));
-            var others = hosts.Where(h => h.Id != scannedHostId && h.Id != node?.Id).ToList();
+            // Sites can have copies of the same VMs, names and MAC addresses included: only its VM identity
+            // says that a host at another location is this one.
+            var others = hosts.Where(h => h.Id != scannedHostId && h.Id != node?.Id)
+                .Where(h => node is null || h.HypervisorId == node.Id || HasIdentity(h, guest) || HostLocations.Compare(node, h) != Place.Different)
+                .ToList();
 
             var (host, matchedBy, ambiguous, namesakes) = Find(others, guest, node);
             var namesake = host is null && !ambiguous ? Namesake(namesakes, guest, byId) : null;
@@ -118,8 +123,8 @@ internal static class GuestMatcher
     }
 
     private static bool MightBe(Candidate host, ScannedGuest guest) =>
-        string.Equals(host.VirtualMachineId, guest.VirtualMachineId, StringComparison.OrdinalIgnoreCase)
-        || (host.MacAddress is { } mac && guest.MacAddresses.Contains(mac, StringComparer.OrdinalIgnoreCase))
+        HasIdentity(host, guest)
+        || HasMac(host, guest)
         || HasName(host, guest.Name);
 
     /// <summary>
@@ -152,9 +157,9 @@ internal static class GuestMatcher
         var plausible = named.Where(h => MayBe(h, guest, node)).ToList();
         foreach (var (by, matches) in new (string, IEnumerable<Candidate>)[]
         {
-            ("id", hosts.Where(h => string.Equals(h.VirtualMachineId, guest.VirtualMachineId, StringComparison.OrdinalIgnoreCase))),
+            ("id", hosts.Where(h => HasIdentity(h, guest))),
             // A copied VM keeps its MAC address: don't take a host off another hypervisor where it has another identity.
-            ("mac", hosts.Where(h => h.MacAddress is { } mac && guest.MacAddresses.Contains(mac, StringComparer.OrdinalIgnoreCase)
+            ("mac", hosts.Where(h => HasMac(h, guest)
                 && !(RunsElsewhere(h, node) && HasOtherIdentity(h, guest)))),
             ("name", plausible),
             ("name", plausible.Where(h => node is not null && h.HypervisorId == node.Id)),
@@ -180,7 +185,12 @@ internal static class GuestMatcher
         !HasOtherMac(host, guest) && !HasOtherIdentity(host, guest) && !RunsElsewhere(host, node);
 
     private static bool HasOtherMac(Candidate host, ScannedGuest guest) =>
-        host.MacAddress is { } mac && guest.MacAddresses.Count > 0 && !guest.MacAddresses.Contains(mac, StringComparer.OrdinalIgnoreCase);
+        guest.MacAddresses.Count > 0 && HostLocations.Macs(host).Any() && !HasMac(host, guest);
+
+    private static bool HasMac(Candidate host, ScannedGuest guest) => HostLocations.Macs(host).Intersect(guest.MacAddresses, StringComparer.OrdinalIgnoreCase).Any();
+
+    private static bool HasIdentity(Candidate host, ScannedGuest guest) =>
+        string.Equals(host.VirtualMachineId, guest.VirtualMachineId, StringComparison.OrdinalIgnoreCase);
 
     private static bool HasOtherIdentity(Candidate host, ScannedGuest guest) =>
         host.VirtualMachineId is { } id && !id.Equals(guest.VirtualMachineId, StringComparison.OrdinalIgnoreCase);

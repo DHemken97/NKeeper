@@ -401,18 +401,26 @@ internal sealed class NetworkDeviceMatcher
     private readonly Dictionary<string, GuestMatcher.Candidate> _byIp = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, GuestMatcher.Candidate> _byName = new(StringComparer.OrdinalIgnoreCase);
 
+    private readonly HashSet<string> _byMain = new(StringComparer.OrdinalIgnoreCase);
+
     public NetworkDeviceMatcher(IReadOnlyList<GuestMatcher.Candidate> hosts)
     {
         foreach (var host in hosts)
         {
-            if (host.MacAddress is { Length: > 0 } mac)
+            foreach (var mac in HostLocations.Macs(host))
             {
                 _byMac.TryAdd(mac, host);
             }
 
             if (host.IpAddress is { Length: > 0 } ip)
             {
-                _byIp.TryAdd(ip, host);
+                _byIp[ip] = _byMain.Add(ip) ? host : _byIp[ip];
+            }
+
+            // Seen from NKeeper, a host behind NAT is at its outside address.
+            foreach (var nat in (host.Interfaces ?? []).SelectMany(i => i.Addresses).Select(a => a.NatAddress).OfType<string>())
+            {
+                _byIp.TryAdd(nat, host);
             }
 
             // A hostname (full or short) first, then the host's name, which is often its short hostname.

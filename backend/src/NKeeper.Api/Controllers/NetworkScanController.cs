@@ -53,10 +53,11 @@ public sealed class NetworkScanController(NetworkScans scans, HostAccess access,
 
         var user = RequestUser.From(User);
         var hosts = await access.Visible(user).AsNoTracking()
-            .Select(h => new { h.Id, h.Name, h.Hostname, h.IpAddress, h.MacAddress })
+            .Select(h => new { h.Id, h.Name, h.Hostname, h.IpAddress, h.MacAddress, h.Interfaces, h.JumpHostId })
             .ToListAsync(cancellationToken);
         var candidates = hosts
-            .Select(h => new GuestMatcher.Candidate(h.Id, h.Name, h.Hostname, h.MacAddress, false, null, null, true, null, null, h.IpAddress))
+            // NKeeper can't reach a host behind a jump host itself, so its address on this network is another machine's.
+            .Select(h => new GuestMatcher.Candidate(h.Id, h.Name, h.Hostname, h.MacAddress, false, null, null, true, null, null, h.JumpHostId is null ? h.IpAddress : null, h.Interfaces))
             .ToList();
 
         var job = scans.Start(user.Id, subnet, candidates);

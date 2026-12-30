@@ -158,6 +158,8 @@ export interface HostInterface {
   networkName: string | null
   vlanId: number | null
   addresses: HostInterfaceAddress[]
+  /** The MAC address of the network's default gateway, found by scans: it tells networks with the same addresses apart. */
+  gatewayMac?: string | null
 }
 
 export interface Host {

@@ -74,6 +74,7 @@ internal static class WindowsInternalScan
         var osName = os is null ? null : $"{Text(os, "Caption")} {Text(os, "Version")}".Trim();
 
         var netAdapters = new List<NetAdapter>();
+        var netNeighbors = new List<NetNeighbor>();
         try
         {
             // The adapters' own names and VLANs; also Windows 8 / Server 2012 or later.
@@ -81,10 +82,16 @@ internal static class WindowsInternalScan
             {
                 netAdapters.Add(new NetAdapter(Whole(adapter["InterfaceIndex"]), Text(adapter, "Name"), Whole(adapter["VlanID"])));
             }
+
+            // The neighbour (ARP) table Windows already has, for the default gateways' MAC addresses.
+            foreach (var neighbor in Select(Connect(target.Address, @"root\StandardCimv2", options), "SELECT InterfaceIndex, IPAddress, LinkLayerAddress FROM MSFT_NetNeighbor WHERE AddressFamily = 2"))
+            {
+                netNeighbors.Add(new NetNeighbor(Whole(neighbor["InterfaceIndex"]), Text(neighbor, "IPAddress"), Text(neighbor, "LinkLayerAddress")));
+            }
         }
         catch (Exception ex) when (ex is ManagementException or UnauthorizedAccessException or COMException)
         {
-            netAdapters.Clear(); // Their descriptions do.
+            // Without them, adapters go by their descriptions and have no gateway.
         }
 
         var adapters = Adapters(cimv2);
@@ -136,7 +143,7 @@ internal static class WindowsInternalScan
             WmiMapping.MemoryMiB(modules, system?["TotalPhysicalMemory"] is ulong total ? total : null),
             WmiMapping.Serial(Text(bios, "SerialNumber"), virtualization))
         {
-            Interfaces = HostInterfaces.ToResponse(ScannedInterfaces.OnWindows(adapters, netAdapters, target.Address)),
+            Interfaces = HostInterfaces.ToResponse(ScannedInterfaces.OnWindows(adapters, netAdapters, netNeighbors, target.Address)),
         };
     }
 
@@ -214,9 +221,9 @@ internal static class WindowsInternalScan
     }
 
     private static List<WindowsAdapter> Adapters(ManagementScope scope) =>
-        [.. Select(scope, "SELECT InterfaceIndex, IPAddress, IPSubnet, MACAddress, Description FROM Win32_NetworkAdapterConfiguration WHERE IPEnabled = TRUE")
+        [.. Select(scope, "SELECT InterfaceIndex, IPAddress, IPSubnet, DefaultIPGateway, MACAddress, Description FROM Win32_NetworkAdapterConfiguration WHERE IPEnabled = TRUE")
             .Select(a => new WindowsAdapter(
-                Whole(a["InterfaceIndex"]), a["IPAddress"] as string[] ?? [], a["IPSubnet"] as string[] ?? [], Text(a, "MACAddress"), Text(a, "Description")))];
+                Whole(a["InterfaceIndex"]), a["IPAddress"] as string[] ?? [], a["IPSubnet"] as string[] ?? [], Text(a, "MACAddress"), Text(a, "Description"), a["DefaultIPGateway"] as string[] ?? []))];
 
     private static int? Whole(object? value) => value is uint or ushort ? Convert.ToInt32(value, System.Globalization.CultureInfo.InvariantCulture) : null;
 

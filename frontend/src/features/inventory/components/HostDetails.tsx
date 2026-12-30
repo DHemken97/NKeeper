@@ -284,6 +284,7 @@ export function HostDetails({
                     {nic.networkName && nic.name ? <span>{nic.networkName}</span> : null}
                     {nic.vlanId ? <span className={styles.muted}>VLAN {nic.vlanId}</span> : null}
                     {nic.macAddress && (nic.name || nic.networkName) ? <span className={`${styles.mono} ${styles.muted}`}>{nic.macAddress}</span> : null}
+                    {nic.gatewayMac ? <span className={`${styles.mono} ${styles.muted}`}>gateway {nic.gatewayMac}</span> : null}
                   </div>
                   {nic.addresses.map((a) => (
                     <div key={a.address} className={styles.mono}>

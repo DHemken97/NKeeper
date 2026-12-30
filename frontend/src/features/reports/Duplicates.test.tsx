@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { routes } from '../../app/router'
 import { antiforgeryRoute, jsonResponse, mockFetch } from '../../test/http'
 import { AuthProvider } from '../auth/components/AuthProvider'
+import { createLocator } from '../inventory/locations'
 import type { Host } from '../inventory/types'
 import { findDuplicates, sameMachine } from './duplicates'
 
@@ -109,4 +110,18 @@ describe('duplicate hosts report', () => {
     expect(merged).toEqual({ sourceIds: ['b'] })
     expect(await screen.findByText('No duplicates found.')).toBeInTheDocument()
   })
+})
+
+it('does not take hosts at different locations for duplicates', () => {
+  const at = (id: string, site: string, extra: Partial<Host>) => host(id, 'web01', { tags: [{ name: 'site', value: site }], ...extra })
+  const same = (a: Host, b: Host) => sameMachine(a, b, createLocator([a, b], 'site'))?.label ?? null
+  const address = { ipAddress: '192.168.1.5' }
+
+  expect(same(at('1', 'a', address), at('2', 'a', address))).toBe('IP address')
+  expect(same(at('1', 'a', address), at('2', 'b', address))).toBeNull()
+  expect(same(at('1', 'a', {}), at('2', 'b', {}))).toBeNull()
+  // Copies of a VM can have its MAC address; a physical machine's is its own.
+  const mac = { macAddress: '52:54:00:00:00:01' }
+  expect(same(at('1', 'a', { ...mac, isVirtualMachine: true }), at('2', 'b', { ...mac, isVirtualMachine: true }))).toBeNull()
+  expect(same(at('1', 'a', mac), at('2', 'b', mac))).toBe('MAC address')
 })

@@ -10,6 +10,8 @@ import { toFormErrors } from '../../../lib/formErrors'
 import { connectionsApi, hostsApi } from '../../inventory/api/inventoryApi'
 import { useResource } from '../../inventory/hooks/useResource'
 import { useInventoryLimits } from '../../inventory/limits'
+import { createLocator } from '../../inventory/locations'
+import { parseNetworks } from '../../inventory/networks'
 import type { Host } from '../../inventory/types'
 import {
   boxEdgePoint,
@@ -20,7 +22,6 @@ import {
   layoutMap,
   NODE_HEIGHT,
   NODE_WIDTH,
-  parseNetworks,
   type DependencyEdge,
   type GroupBy,
   type ServiceKind,
@@ -62,7 +63,8 @@ export function DependencyMapReport() {
   // Null follows the networks scans record (Settings ▸ Limits), so connections recorded before they were
   // set are left out too; typing here changes only this view.
   const [networksText, setNetworksText] = useState<string | null>(null)
-  const savedNetworks = useInventoryLimits().connectionNetworks ?? ''
+  const { connectionNetworks, locationTags } = useInventoryLimits()
+  const savedNetworks = connectionNetworks ?? ''
   const shownNetworks = networksText ?? savedNetworks
   const networks = useMemo(() => parseNetworks(shownNetworks), [shownNetworks])
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set())
@@ -79,13 +81,14 @@ export function DependencyMapReport() {
   // "Last N days" counts from when the page opened.
   const [openedAt] = useState(() => Date.now())
 
+  const locator = useMemo(() => createLocator(hosts.data ?? [], locationTags), [hosts.data, locationTags])
   const graph = useMemo(() => {
     if (!hosts.data || !connections.data) {
       return null
     }
     const since = sinceDays > 0 ? new Date(openedAt - sinceDays * 86_400_000) : null
-    return buildDependencyGraph(hosts.data, connections.data, since, networks.networks, new Set(excluded))
-  }, [hosts.data, connections.data, sinceDays, openedAt, networks, excluded])
+    return buildDependencyGraph(hosts.data, connections.data, since, networks.networks, new Set(excluded), locator)
+  }, [hosts.data, connections.data, sinceDays, openedAt, networks, excluded, locator])
 
   const tagNames = useMemo(
     () => [...new Set((hosts.data ?? []).flatMap((h) => h.tags.map((t) => t.name)))].filter((n) => n.toLowerCase() !== 'cluster').sort(),

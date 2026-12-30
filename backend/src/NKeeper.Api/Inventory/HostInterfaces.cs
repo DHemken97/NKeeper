@@ -19,16 +19,17 @@ internal static class HostInterfaces
                         ? new HostInterfaceAddress(address, NetworkAddress.TryNormalizeIp(a.NatAddress ?? "", out var nat) ? nat : null)
                         : null)
                     .OfType<HostInterfaceAddress>()
-                    .DistinctBy(a => Ip(a.Address))]))
+                    .DistinctBy(a => Ip(a.Address))],
+                NetworkAddress.TryNormalizeMac(i.GatewayMac ?? "", out var gateway) ? gateway : null))
             .Where(i => i.Name is not null || i.MacAddress is not null || i.NetworkName is not null || i.VlanId is not null || i.Addresses.Count > 0)];
 
     public static IReadOnlyList<HostInterfaceResponse> ToResponse(IReadOnlyList<HostInterface> interfaces) =>
         [.. interfaces.Select(i => new HostInterfaceResponse(
-            i.Name, i.MacAddress, i.NetworkName, i.VlanId, [.. i.Addresses.Select(a => new HostInterfaceAddressResponse(a.Address, a.NatAddress))]))];
+            i.Name, i.MacAddress, i.NetworkName, i.VlanId, [.. i.Addresses.Select(a => new HostInterfaceAddressResponse(a.Address, a.NatAddress))], i.GatewayMac))];
 
     public static List<HostInterface> FromResponse(IEnumerable<HostInterfaceResponse> interfaces) =>
         [.. interfaces.Select(i => new HostInterface(
-            i.Name, i.MacAddress, i.NetworkName, i.VlanId, [.. i.Addresses.Select(a => new HostInterfaceAddress(a.Address, a.NatAddress))]))];
+            i.Name, i.MacAddress, i.NetworkName, i.VlanId, [.. i.Addresses.Select(a => new HostInterfaceAddress(a.Address, a.NatAddress))], i.GatewayMac))];
 
     /// <summary>
     /// A VM's interfaces with what its hypervisor knows of them, matched by MAC address. The hypervisor
@@ -51,6 +52,7 @@ internal static class HostInterfaces
             MacAddress = own.MacAddress ?? seen.MacAddress,
             NetworkName = own.NetworkName ?? seen.NetworkName,
             VlanId = own.VlanId ?? seen.VlanId,
+            GatewayMac = own.GatewayMac ?? seen.GatewayMac,
             Addresses =
             [
                 .. own.Addresses.Select(a => a with { NatAddress = a.NatAddress ?? seen.Addresses.FirstOrDefault(s => Ip(s.Address) == Ip(a.Address))?.NatAddress }),

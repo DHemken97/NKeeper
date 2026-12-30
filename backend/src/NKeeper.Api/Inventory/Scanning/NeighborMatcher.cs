@@ -10,39 +10,60 @@ namespace NKeeper.Api.Inventory.Scanning;
 /// </summary>
 internal static class NeighborMatcher
 {
-    /// <param name="scannedHostName">The host whose table this is, named in a new host's description.</param>
-    public static List<ScannedNeighbor> Match(string scannedHostName, IReadOnlyList<ScannedNeighbor> neighbors, IReadOnlyList<GuestMatcher.Candidate> hosts)
+    /// <summary>
+    /// Neighbours are on the scanned host's own network, so hosts at another location that happen to have
+    /// the same address aren't them; and when it can't be told which of several hosts one is, that's said
+    /// instead of guessing.
+    /// </summary>
+    /// <param name="scannedHostId">The host whose table this is.</param>
+    /// <param name="scannedHostName">Named in a new host's description.</param>
+    public static List<ScannedNeighbor> Match(
+        Guid scannedHostId, string scannedHostName, IReadOnlyList<ScannedNeighbor> neighbors, IReadOnlyList<GuestMatcher.Candidate> hosts, HostLocations locations)
     {
-        var byMac = new Dictionary<string, GuestMatcher.Candidate>(StringComparer.OrdinalIgnoreCase);
-        var byIp = new Dictionary<string, GuestMatcher.Candidate>(StringComparer.OrdinalIgnoreCase);
-        foreach (var host in hosts)
+        var scanned = hosts.FirstOrDefault(h => h.Id == scannedHostId);
+        var others = hosts.Where(h => h.Id != scannedHostId).ToList();
+        var byMac = others.SelectMany(h => HostLocations.Macs(h).Select(m => (Mac: m, Host: h))).ToLookup(p => p.Mac, p => p.Host, StringComparer.OrdinalIgnoreCase);
+        var byIp = others
+            .SelectMany(h => (h.Interfaces ?? []).SelectMany(i => i.Addresses).Select(a => HostInterfaces.Ip(a.Address)).Append(h.IpAddress).OfType<string>().Distinct().Select(ip => (Ip: ip, Host: h)))
+            .ToLookup(p => p.Ip, p => p.Host, StringComparer.OrdinalIgnoreCase);
+
+        return [.. neighbors.Select(neighbor =>
         {
-            if (host.MacAddress is { Length: > 0 } mac)
+            Place At(GuestMatcher.Candidate h) => scanned is null ? Place.Unknown : HostLocations.Compare(scanned, h, neighbor.IpAddress);
+
+            // A copied VM keeps its MAC address, so one at another location is another machine.
+            var macs = neighbor.MacAddress is null ? [] : byMac[neighbor.MacAddress].Where(h => !(h.IsVirtualMachine && At(h) == Place.Different)).ToList();
+            var addresses = byIp[neighbor.IpAddress].Where(h => At(h) != Place.Different).ToList();
+            foreach (var (by, found) in new[] { ("mac", macs), ("ip", addresses) })
             {
-                byMac.TryAdd(mac, host);
+                var here = found.Where(h => At(h) == Place.Same).ToList();
+                // With location tags set, an address alone says nothing about a host whose location isn't known,
+                // unless neither has one: then it's as without the setting.
+                var sure = here.Count > 0 ? here
+                    : by == "ip" && locations.UsesTags ? found.Where(h => h.LocationTags is not { Count: > 0 } && scanned?.LocationTags is not { Count: > 0 }).ToList()
+                    : found;
+                if (sure.Count == 1)
+                {
+                    return neighbor with { HostId = sure[0].Id, HostName = sure[0].Name, MatchedBy = by };
+                }
+
+                if (found.Count > 0)
+                {
+                    return neighbor with
+                    {
+                        Note = sure.Count > 1
+                            ? $"{Names(sure)} have this {(by == "mac" ? "MAC" : "IP")} address, so it can't be told which it is."
+                            : $"{Names(found)} {(found.Count == 1 ? "has" : "have")} this IP address, but it isn't known whether at the same location. Give both hosts their location tags.",
+                    };
+                }
             }
 
-            if (host.IpAddress is { Length: > 0 } ip)
-            {
-                byIp.TryAdd(ip, host);
-            }
-        }
-
-        var matched = new List<ScannedNeighbor>(neighbors.Count);
-        foreach (var neighbor in neighbors)
-        {
-            var (host, matchedBy) =
-                neighbor.MacAddress is { } mac && byMac.TryGetValue(mac, out var byMacHost) ? (byMacHost, "mac")
-                : byIp.TryGetValue(neighbor.IpAddress, out var byIpHost) ? (byIpHost, "ip")
-                : (null, null);
-
-            matched.Add(host is not null
-                ? neighbor with { HostId = host.Id, HostName = host.Name, MatchedBy = matchedBy }
-                : neighbor with { NewHost = Propose(neighbor, scannedHostName) });
-        }
-
-        return matched;
+            return neighbor with { NewHost = Propose(neighbor, scannedHostName) };
+        })];
     }
+
+    private static string Names(List<GuestMatcher.Candidate> hosts) =>
+        string.Join(", ", hosts.Take(3).Select(h => $"“{h.Name}”")) + (hosts.Count > 3 ? $" and {hosts.Count - 3} more" : "");
 
     /// <summary>The host to add for an unknown neighbour: named by its address, with its IP and MAC.</summary>
     private static ProposedHost Propose(ScannedNeighbor neighbor, string scannedHostName) =>

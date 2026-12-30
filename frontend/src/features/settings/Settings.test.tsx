@@ -245,6 +245,7 @@ describe('Settings: limits', () => {
         bulkScanParallel: 4,
         bulkRdpScanParallel: 2,
         connectionNetworks: null,
+        locationTags: null,
       },
     ])
   })

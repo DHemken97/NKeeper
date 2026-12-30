@@ -15,9 +15,11 @@ QUERIES = {
     "bios": ("root/cimv2", "SELECT SerialNumber FROM Win32_BIOS"),
     "memory": ("root/cimv2", "SELECT Capacity FROM Win32_PhysicalMemory"),
     "os": ("root/cimv2", "SELECT Caption, Version FROM Win32_OperatingSystem"),
-    "adapters": ("root/cimv2", "SELECT InterfaceIndex, IPAddress, IPSubnet, MACAddress, Description FROM Win32_NetworkAdapterConfiguration WHERE IPEnabled = TRUE"),
+    "adapters": ("root/cimv2", "SELECT InterfaceIndex, IPAddress, IPSubnet, DefaultIPGateway, MACAddress, Description FROM Win32_NetworkAdapterConfiguration WHERE IPEnabled = TRUE"),
     # The adapters' own names ("Ethernet 2") and VLANs; needs Windows 8 / Server 2012 or later.
     "netAdapters": ("root/StandardCimv2", "SELECT InterfaceIndex, Name, VlanID FROM MSFT_NetAdapter"),
+    # The neighbour (ARP) table Windows already has, for the default gateways' MAC addresses.
+    "netNeighbors": ("root/StandardCimv2", "SELECT InterfaceIndex, IPAddress, LinkLayerAddress FROM MSFT_NetNeighbor WHERE AddressFamily = 2"),
     "users": ("root/cimv2", "SELECT Name, FullName, SID FROM Win32_UserAccount WHERE LocalAccount = TRUE AND Disabled = FALSE AND Lockout = FALSE"),
     # State 2 is "Listen"; needs Windows 8 / Server 2012 or later.
     "ports": ("root/StandardCimv2", "SELECT LocalAddress, LocalPort FROM MSFT_NetTCPConnection WHERE State = 2"),
@@ -90,7 +92,7 @@ def main():
                 if key == "ports":
                     notes.append("The listening ports couldn't be read (this needs Windows 8 or Server 2012 or later).")
                     output[key] = []
-                elif key in ("bios", "memory", "netAdapters"):
+                elif key in ("bios", "memory", "netAdapters", "netNeighbors"):
                     output[key] = []
                 else:
                     raise

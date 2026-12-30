@@ -35,9 +35,10 @@ internal static class ImpacketWmiScan
         var osName = os.ValueKind == JsonValueKind.Object ? $"{Text(os, "Caption")} {Text(os, "Version")}".Trim() : null;
 
         var adapters = Rows(root, "adapters")
-            .Select(a => new WindowsAdapter((int?)Number(a, "InterfaceIndex"), Texts(a, "IPAddress"), Texts(a, "IPSubnet"), Text(a, "MACAddress"), Text(a, "Description")))
+            .Select(a => new WindowsAdapter((int?)Number(a, "InterfaceIndex"), Texts(a, "IPAddress"), Texts(a, "IPSubnet"), Text(a, "MACAddress"), Text(a, "Description"), Texts(a, "DefaultIPGateway")))
             .ToList();
         var netAdapters = Rows(root, "netAdapters").Select(a => new NetAdapter((int?)Number(a, "InterfaceIndex"), Text(a, "Name"), (int?)Number(a, "VlanID")));
+        var netNeighbors = Rows(root, "netNeighbors").Select(n => new NetNeighbor((int?)Number(n, "InterfaceIndex"), Text(n, "IPAddress"), Text(n, "LinkLayerAddress")));
         var (ip, mac) = WmiMapping.FindAddress([.. adapters.Select(a => (a.Ips, a.Mac))], reachedAt, notes);
 
         var ports = Rows(root, "ports")
@@ -62,7 +63,7 @@ internal static class ImpacketWmiScan
             memory,
             WmiMapping.Serial(Text(Rows(root, "bios").FirstOrDefault(), "SerialNumber"), virtualization))
         {
-            Interfaces = HostInterfaces.ToResponse(ScannedInterfaces.OnWindows(adapters, netAdapters, reachedAt)),
+            Interfaces = HostInterfaces.ToResponse(ScannedInterfaces.OnWindows(adapters, netAdapters, netNeighbors, reachedAt)),
         };
     }
 

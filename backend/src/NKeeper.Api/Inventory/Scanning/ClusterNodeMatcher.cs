@@ -18,22 +18,24 @@ internal static class ClusterNodeMatcher
     public static List<ScannedClusterNode> Match(
         Guid scannedHostId, string scannedHostName, IReadOnlyList<ScannedClusterNode> nodes, IReadOnlyList<GuestMatcher.Candidate> hosts, IReadOnlySet<Guid> tagged)
     {
-        var others = hosts.Where(h => h.Id != scannedHostId).ToList();
+        // A cluster is at one location: a host elsewhere with the same name or address is another one.
+        var scanned = hosts.FirstOrDefault(h => h.Id == scannedHostId);
+        var others = hosts.Where(h => h.Id != scannedHostId && (scanned is null || HostLocations.Compare(scanned, h) != Place.Different)).ToList();
         var matched = new List<ScannedClusterNode>(nodes.Count);
         foreach (var node in nodes)
         {
             var ip = node.Address is { } address && NetworkAddress.TryNormalizeIp(address, out var normalized) ? normalized : null;
             var hostname = ip is null ? node.Address : null;
             var named = others.Where(h => GuestMatcher.HasName(h, node.Name)).ToList();
-            var plausible = named.Where(h => !HasOther(h.MacAddress, node.MacAddress) && !(ip is not null && HasOther(h.IpAddress, ip))).ToList();
+            var plausible = named.Where(h => !HasOther(h.MacAddress, node.MacAddress) && !(ip is not null && HasOther(h.IpAddress, ip) && !HostLocations.HasAddress(h, ip))).ToList();
 
             var ambiguous = false;
             GuestMatcher.Candidate? host = null;
             string? matchedBy = null;
             foreach (var (by, matches) in new (string, IEnumerable<GuestMatcher.Candidate>)[]
             {
-                ("mac", others.Where(h => node.MacAddress is not null && string.Equals(h.MacAddress, node.MacAddress, StringComparison.OrdinalIgnoreCase))),
-                ("ip", others.Where(h => ip is not null && h.IpAddress == ip)),
+                ("mac", others.Where(h => node.MacAddress is not null && HostLocations.Macs(h).Contains(node.MacAddress, StringComparer.OrdinalIgnoreCase))),
+                ("ip", others.Where(h => ip is not null && HostLocations.HasAddress(h, ip))),
                 ("hostname", others.Where(h => hostname is not null && string.Equals(h.Hostname, hostname, StringComparison.OrdinalIgnoreCase))),
                 ("name", plausible),
             })

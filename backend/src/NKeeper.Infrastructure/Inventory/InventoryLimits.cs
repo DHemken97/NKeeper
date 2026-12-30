@@ -33,6 +33,9 @@ public sealed class InventoryLimits
     /// <summary>The longest <see cref="ConnectionNetworks"/> may be.</summary>
     public const int ConnectionNetworksMaxLength = 2000;
 
+    /// <summary>The longest <see cref="LocationTags"/> may be.</summary>
+    public const int LocationTagsMaxLength = 500;
+
     public int Id { get; set; } = SingletonId;
 
     public int MaxServicesPerHost { get; set; } = DefaultMaxServicesPerHost;
@@ -66,6 +69,18 @@ public sealed class InventoryLimits
     /// </summary>
     public string? ConnectionNetworks { get; set; }
 
+    /// <summary>
+    /// The tags that say where a host is, separated by ", " (e.g. "datacenter, site"): the same IP address
+    /// can exist at different locations. Null when addresses are taken to be unique.
+    /// </summary>
+    public string? LocationTags { get; set; }
+
+    /// <summary>The names in <see cref="LocationTags"/>.</summary>
+    public IReadOnlyList<string> LocationTagNames() => SplitTagNames(LocationTags);
+
+    public static IReadOnlyList<string> SplitTagNames(string? names) =>
+        [.. (names ?? "").Split([',', '\n', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase)];
+
     public DateTimeOffset? UpdatedAtUtc { get; set; }
 
     public Guid? UpdatedByUserId { get; set; }
@@ -82,6 +97,7 @@ internal sealed class InventoryLimitsConfiguration : IEntityTypeConfiguration<In
         builder.ToTable("InventoryLimits", t => t.HasCheckConstraint("CK_InventoryLimits_Singleton", $"\"Id\" = {InventoryLimits.SingletonId}"));
         builder.Property(l => l.Id).ValueGeneratedNever();
         builder.Property(l => l.ConnectionNetworks).HasMaxLength(InventoryLimits.ConnectionNetworksMaxLength);
+        builder.Property(l => l.LocationTags).HasMaxLength(InventoryLimits.LocationTagsMaxLength);
         builder.HasOne<ApplicationUser>().WithMany().HasForeignKey(l => l.UpdatedByUserId).OnDelete(DeleteBehavior.SetNull);
     }
 }

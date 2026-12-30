@@ -7,7 +7,7 @@ import { limitsApi, setInventoryLimits, type InventoryLimits } from '../../inven
 import styles from '../../transfer/pages/TransferPage.module.css'
 import own from '../pages/SettingsPage.module.css'
 
-const FIELDS = ['maxServicesPerHost', 'maxCredentialsPerHost', 'maxTagsPerHost', 'scanUsersPreselectedUpTo', 'zipReserveGigabytes', 'bulkScanParallel', 'bulkRdpScanParallel', 'connectionNetworks']
+const FIELDS = ['maxServicesPerHost', 'maxCredentialsPerHost', 'maxTagsPerHost', 'scanUsersPreselectedUpTo', 'zipReserveGigabytes', 'bulkScanParallel', 'bulkRdpScanParallel', 'connectionNetworks', 'locationTags']
 
 /** The private (RFC 1918) IPv4 networks: everything but the internet, on most networks. */
 const PRIVATE_NETWORKS = '10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16'
@@ -24,6 +24,7 @@ export function LimitsPanel({ saved }: { saved: InventoryLimits }) {
   const [bulkScan, setBulkScan] = useState(String(saved.bulkScanParallel))
   const [bulkRdpScan, setBulkRdpScan] = useState(String(saved.bulkRdpScanParallel))
   const [networks, setNetworks] = useState(saved.connectionNetworks ?? '')
+  const [locationTags, setLocationTags] = useState(saved.locationTags ?? '')
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [message, setMessage] = useState<{ kind: 'info' | 'error'; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -44,9 +45,11 @@ export function LimitsPanel({ saved }: { saved: InventoryLimits }) {
         bulkScanParallel: Number(bulkScan),
         bulkRdpScanParallel: Number(bulkRdpScan),
         connectionNetworks: networks.trim() === '' ? null : networks,
+        locationTags: locationTags.trim() === '' ? null : locationTags,
       })
       setInventoryLimits(next)
       setNetworks(next.connectionNetworks ?? '')
+      setLocationTags(next.locationTags ?? '')
       setSavedAt(next.updatedAtUtc)
       setMessage({ kind: 'info', text: 'Saved. They apply now.' })
     } catch (error) {
@@ -66,7 +69,7 @@ export function LimitsPanel({ saved }: { saved: InventoryLimits }) {
         </h2>
         <p className={styles.hint}>
           How much one host may hold, how scans pre-select the users they find, how many hosts a bulk scan runs at once, which connections
-          scans record, and the disk space folder downloads leave free.
+          scans record, how to tell locations apart, and the disk space folder downloads leave free.
           {savedAt ? ` Last saved ${dateTimeFormat.format(new Date(savedAt))}.` : ' Using the defaults.'}
         </p>
       </div>
@@ -147,6 +150,16 @@ export function LimitsPanel({ saved }: { saved: InventoryLimits }) {
             Private networks
           </Button>
         </div>
+        <TextField
+          label="Tags that say where a host is"
+          value={locationTags}
+          onChange={(e) => setLocationTags(e.target.value)}
+          placeholder="IP addresses are unique"
+          maxLength={500}
+          spellCheck={false}
+          error={errors.locationTags}
+          hint="For sites that use the same IP addresses: the names of the tags that tell them apart, separated by commas, e.g. datacenter, site. Hosts with different values are then never taken for each other because of an IP address. VMs inherit the tags of the host they run on."
+        />
         <TextField
           label="Disk space to keep free when zipping (GB)"
           type="number"
