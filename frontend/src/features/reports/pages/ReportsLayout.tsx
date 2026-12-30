@@ -1,4 +1,5 @@
-import { NavLink, Outlet } from 'react-router'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router'
+import { useMediaQuery } from '../../../lib/mediaQuery'
 import { useAuth } from '../../auth/context'
 import { isAdministrator } from '../../auth/types'
 import styles from './Reports.module.css'
@@ -22,20 +23,37 @@ const REPORTS = [
 export function ReportsLayout() {
   const { user } = useAuth()
   const admin = isAdministrator(user)
+  const reports = REPORTS.filter((report) => admin || !report.adminOnly)
+  const narrow = useMediaQuery('(max-width: 720px)')
+  const current = useLocation().pathname.split('/')[2]
+  const navigate = useNavigate()
   return (
     <div className={styles.page}>
       <nav className={styles.sidebar} aria-label="Reports">
         <h1 className={styles.title}>Reports</h1>
-        <ul className={styles.reportList}>
-          {REPORTS.filter((report) => admin || !report.adminOnly).map((report) => (
-            <li key={report.path}>
-              <NavLink to={report.path} className={({ isActive }) => `${styles.reportLink} ${isActive ? styles.reportLinkActive : ''}`}>
-                <span>{report.label}</span>
-                <span className={styles.reportDescription}>{report.description}</span>
-              </NavLink>
-            </li>
-          ))}
-        </ul>
+        {narrow ? (
+          // The whole list would leave no room for the report.
+          <select className={styles.reportSelect} aria-label="Report" value={current} onChange={(event) => void navigate(event.target.value)}>
+            {/* A report that's only reached by its address. */}
+            {reports.some((report) => report.path === current) ? null : <option value={current}>Choose a report</option>}
+            {reports.map((report) => (
+              <option key={report.path} value={report.path}>
+                {report.label}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <ul className={styles.reportList}>
+            {reports.map((report) => (
+              <li key={report.path}>
+                <NavLink to={report.path} className={({ isActive }) => `${styles.reportLink} ${isActive ? styles.reportLinkActive : ''}`}>
+                  <span>{report.label}</span>
+                  <span className={styles.reportDescription}>{report.description}</span>
+                </NavLink>
+              </li>
+            ))}
+          </ul>
+        )}
       </nav>
       <section className={styles.report}>
         <Outlet />

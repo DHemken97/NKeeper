@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type CSSProperties, type FocusEvent, type KeyboardEvent, type MouseEvent } from 'react'
 import type { TreeGroup, TreeNode } from '../grouping'
+import { TOUCH, useMediaQuery } from '../../../lib/mediaQuery'
 import { PROTOCOL_INFO, primaryAddress, type HostHealth } from '../types'
 import styles from './HostTree.module.css'
 
@@ -182,85 +183,116 @@ interface NodesProps extends Omit<HostTreeProps, 'nodes'> {
 
 function Nodes({ nodes, depth, ...rest }: NodesProps) {
   const { selectedHostId, bulkIds, onSelect, onActivate, onContextMenu, menuHostId, health } = rest
+  const touch = useMediaQuery(TOUCH)
   return nodes.map((node) =>
     node.type === 'group' ? (
       <GroupNode key={node.id} group={node} depth={depth} {...rest} />
     ) : (
       <li key={node.id}>
-        <button
-          type="button"
-          data-tree-row
-          data-host-id={node.host.id}
-          data-label={node.host.name}
-          className={`${styles.host} ${node.host.id === menuHostId ? styles.menuOpen : ''} ${bulkIds.has(node.host.id) ? styles.bulk : ''}`}
-          style={{ '--depth': depth } as CSSProperties}
-          aria-current={node.host.id === selectedHostId && bulkIds.size === 0 ? 'true' : undefined}
-          aria-haspopup="menu"
-          // Keep Shift+click from selecting the page's text.
-          onMouseDown={(event) => event.shiftKey && event.preventDefault()}
-          onClick={(event: MouseEvent) => onSelect(node.host.id, event.shiftKey ? 'range' : event.ctrlKey || event.metaKey ? 'toggle' : 'single')}
-          onDoubleClick={() => onActivate(node.host.id)}
-          onContextMenu={(event) => {
-            event.preventDefault()
-            onContextMenu(node.host.id, event.clientX, event.clientY)
-          }}
-        >
-          {bulkIds.has(node.host.id) ? (
-            <svg className={styles.check} viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
-              <path d="M2.5 6.5 5 9l4.5-6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          ) : null}
-          {health?.get(node.host.id) ? (
-            <span className={`${styles.health} ${styles[health.get(node.host.id)!]}`} title={HEALTH_LABELS[health.get(node.host.id)!]}>
-              <span className="visually-hidden">{HEALTH_LABELS[health.get(node.host.id)!]}</span>
+        <div className={styles.row}>
+          <button
+            type="button"
+            data-tree-row
+            data-host-id={node.host.id}
+            data-label={node.host.name}
+            className={`${styles.host} ${node.host.id === menuHostId ? styles.menuOpen : ''} ${bulkIds.has(node.host.id) ? styles.bulk : ''}`}
+            style={{ '--depth': depth } as CSSProperties}
+            aria-current={node.host.id === selectedHostId && bulkIds.size === 0 ? 'true' : undefined}
+            aria-haspopup="menu"
+            // Keep Shift+click from selecting the page's text.
+            onMouseDown={(event) => event.shiftKey && event.preventDefault()}
+            onClick={(event: MouseEvent) => onSelect(node.host.id, event.shiftKey ? 'range' : event.ctrlKey || event.metaKey ? 'toggle' : 'single')}
+            onDoubleClick={() => onActivate(node.host.id)}
+            onContextMenu={(event) => {
+              event.preventDefault()
+              onContextMenu(node.host.id, event.clientX, event.clientY)
+            }}
+          >
+            {bulkIds.has(node.host.id) ? (
+              <svg className={styles.check} viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+                <path d="M2.5 6.5 5 9l4.5-6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            ) : null}
+            {health?.get(node.host.id) ? (
+              <span className={`${styles.health} ${styles[health.get(node.host.id)!]}`} title={HEALTH_LABELS[health.get(node.host.id)!]}>
+                <span className="visually-hidden">{HEALTH_LABELS[health.get(node.host.id)!]}</span>
+              </span>
+            ) : null}
+            <span className={styles.hostText}>
+              <span className={styles.hostName}>{node.host.name}</span>
+              {bulkIds.has(node.host.id) ? <span className="visually-hidden"> (selected)</span> : null}
+              <span className={styles.hostAddress}>{primaryAddress(node.host)}</span>
             </span>
-          ) : null}
-          <span className={styles.hostText}>
-            <span className={styles.hostName}>{node.host.name}</span>
-            {bulkIds.has(node.host.id) ? <span className="visually-hidden"> (selected)</span> : null}
-            <span className={styles.hostAddress}>{primaryAddress(node.host)}</span>
-          </span>
-          {node.host.services.length > 0 ? (
-            <span className={styles.service} title={node.host.services.map((s) => PROTOCOL_INFO[s.protocol].label).join(', ')}>
-              {PROTOCOL_INFO[node.host.services[0].protocol].label}
-              {node.host.services.length > 1 ? ` +${node.host.services.length - 1}` : null}
-            </span>
-          ) : null}
-        </button>
+            {node.host.services.length > 0 ? (
+              <span className={styles.service} title={node.host.services.map((s) => PROTOCOL_INFO[s.protocol].label).join(', ')}>
+                {PROTOCOL_INFO[node.host.services[0].protocol].label}
+                {node.host.services.length > 1 ? ` +${node.host.services.length - 1}` : null}
+              </span>
+            ) : null}
+          </button>
+          {touch ? <MenuButton label={node.host.name} onOpen={(x, y) => onContextMenu(node.host.id, x, y)} /> : null}
+        </div>
       </li>
     ),
   )
 }
 
+/** Opens a row's menu on touch screens, which have no right-click (a long press works too). */
+function MenuButton({ label, onOpen }: { label: string; onOpen: (x: number, y: number) => void }) {
+  return (
+    <button
+      type="button"
+      className={styles.menuButton}
+      aria-label={`Menu for ${label}`}
+      aria-haspopup="menu"
+      tabIndex={-1}
+      onClick={(event) => {
+        const rect = event.currentTarget.getBoundingClientRect()
+        onOpen(rect.left, rect.bottom)
+      }}
+    >
+      <svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor" aria-hidden="true">
+        <circle cx="8" cy="3" r="1.4" />
+        <circle cx="8" cy="8" r="1.4" />
+        <circle cx="8" cy="13" r="1.4" />
+      </svg>
+    </button>
+  )
+}
+
 function GroupNode({ group, depth, ...rest }: Omit<NodesProps, 'nodes'> & { group: TreeGroup }) {
   const expanded = !rest.collapsed.has(group.id)
+  const touch = useMediaQuery(TOUCH)
   return (
     <li>
-      <button
-        type="button"
-        data-tree-row
-        data-group-id={group.id}
-        data-label={group.label}
-        className={`${styles.group} ${group.missing ? styles.missing : ''}`}
-        style={{ '--depth': depth } as CSSProperties}
-        aria-expanded={expanded}
-        aria-haspopup="menu"
-        onClick={() => rest.onToggle(group.id)}
-        onContextMenu={(event) => {
-          event.preventDefault()
-          rest.onGroupContextMenu(group.id, event.clientX, event.clientY)
-        }}
-      >
-        <svg className={styles.chevron} viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
-          <path d="M4.5 2.5 8 6l-3.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-        <span className={styles.groupLabel}>
-          {group.key.kind === 'tag' && !group.missing ? <span className={styles.groupKey}>{group.key.name}:</span> : null}
-          {group.key.kind === 'hypervisor' && !group.missing ? <span className={styles.groupKey}>runs on:</span> : null}
-          {group.label}
-        </span>
-        <span className={styles.count}>{group.hostCount}</span>
-      </button>
+      <div className={styles.row}>
+        <button
+          type="button"
+          data-tree-row
+          data-group-id={group.id}
+          data-label={group.label}
+          className={`${styles.group} ${group.missing ? styles.missing : ''}`}
+          style={{ '--depth': depth } as CSSProperties}
+          aria-expanded={expanded}
+          aria-haspopup="menu"
+          onClick={() => rest.onToggle(group.id)}
+          onContextMenu={(event) => {
+            event.preventDefault()
+            rest.onGroupContextMenu(group.id, event.clientX, event.clientY)
+          }}
+        >
+          <svg className={styles.chevron} viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+            <path d="M4.5 2.5 8 6l-3.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          <span className={styles.groupLabel}>
+            {group.key.kind === 'tag' && !group.missing ? <span className={styles.groupKey}>{group.key.name}:</span> : null}
+            {group.key.kind === 'hypervisor' && !group.missing ? <span className={styles.groupKey}>runs on:</span> : null}
+            {group.label}
+          </span>
+          <span className={styles.count}>{group.hostCount}</span>
+        </button>
+        {touch ? <MenuButton label={group.label} onOpen={(x, y) => rest.onGroupContextMenu(group.id, x, y)} /> : null}
+      </div>
       {expanded ? (
         <ul>
           <Nodes nodes={group.children} depth={depth + 1} {...rest} />

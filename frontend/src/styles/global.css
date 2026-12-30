@@ -135,3 +135,21 @@ textarea {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* On touch screens a long press opens the row's menu, not text selection or a preview. */
+@media (pointer: coarse) {
+  button,
+  tr[tabindex],
+  svg [tabindex],
+  [role='menuitem'],
+  [role='treeitem'] {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  button,
+  select {
+    touch-action: manipulation;
+  }
+}

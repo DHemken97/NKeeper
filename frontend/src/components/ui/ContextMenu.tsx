@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { PHONE, useMediaQuery } from '../../lib/mediaQuery'
 import styles from './ContextMenu.module.css'
 
 export type MenuEntry =
@@ -31,8 +32,10 @@ interface ContextMenuProps {
  * A context menu with nested submenus, following the ARIA menu pattern:
  * arrows move, Right/Enter open a submenu, Left/Escape go back, typing jumps to an item.
  * Closes on selection, outside click, scroll, resize or window blur, and gives focus back.
+ * On a phone it's a sheet at the bottom of the screen that shows one level at a time.
  */
 export function ContextMenu({ label, entries, x, y, onClose }: ContextMenuProps) {
+  const sheet = useMediaQuery(PHONE)
   const onCloseRef = useRef(onClose)
   useEffect(() => {
     onCloseRef.current = onClose
@@ -40,32 +43,74 @@ export function ContextMenu({ label, entries, x, y, onClose }: ContextMenuProps)
   // Captured on the first render: by the time effects run, the menu has already taken focus.
   const [opener] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null))
 
+  useEffect(
+    () => () => {
+      // Return focus to the element the menu was opened from, if it still exists.
+      if (opener?.isConnected) {
+        opener.focus()
+      }
+    },
+    [opener],
+  )
+
   useEffect(() => {
+    if (sheet) {
+      // It covers the page and has its own way out. A phone also "resizes" when its keyboard closes.
+      return
+    }
     const close = () => onCloseRef.current()
+    const inMenu = (target: EventTarget | null) => target instanceof Element && target.closest('[data-context-menu]') !== null
+    const closeOnScroll = (event: Event) => {
+      if (!inMenu(event.target)) {
+        close()
+      }
+    }
     const closeOnOutsidePointer = (event: PointerEvent) => {
-      if (!(event.target instanceof Element) || !event.target.closest('[data-context-menu]')) {
+      if (!inMenu(event.target)) {
         close()
       }
     }
     document.addEventListener('pointerdown', closeOnOutsidePointer, true)
     window.addEventListener('resize', close)
     window.addEventListener('blur', close)
-    document.addEventListener('scroll', close, true)
+    document.addEventListener('scroll', closeOnScroll, true)
     return () => {
       document.removeEventListener('pointerdown', closeOnOutsidePointer, true)
       window.removeEventListener('resize', close)
       window.removeEventListener('blur', close)
-      document.removeEventListener('scroll', close, true)
-      // Return focus to the element the menu was opened from, if it still exists.
-      if (opener?.isConnected) {
-        opener.focus()
-      }
+      document.removeEventListener('scroll', closeOnScroll, true)
     }
-  }, [opener])
+  }, [sheet])
 
-  return createPortal(
-    <MenuList label={label} entries={entries} anchor={{ left: x, top: y, right: x }} onCloseAll={onClose} onBack={onClose} level={0} />,
-    document.body,
+  const list = <MenuList label={label} entries={entries} anchor={{ left: x, top: y, right: x }} onCloseAll={onClose} onBack={onClose} level={0} sheet={sheet} />
+  return createPortal(sheet ? <Backdrop onClose={onClose}>{list}</Backdrop> : list, document.body)
+}
+
+/** A finger still lifting, or tapping twice, must not choose what has just appeared under it. */
+const SETTLE_MS = 300
+
+function useSettled(): () => boolean {
+  const shownAt = useRef(0)
+  useEffect(() => {
+    shownAt.current = performance.now()
+  }, [])
+  return () => performance.now() - shownAt.current >= SETTLE_MS
+}
+
+function Backdrop({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+  const settled = useSettled()
+  return (
+    <div
+      className={styles.backdrop}
+      onContextMenu={(event) => event.preventDefault()}
+      onClick={(event) => {
+        if (event.target === event.currentTarget && settled()) {
+          onClose()
+        }
+      }}
+    >
+      {children}
+    </div>
   )
 }
 
@@ -84,15 +129,19 @@ interface MenuListProps {
   /** Closes this level only (Left/Escape in a submenu), returning focus to its parent item. */
   onBack: () => void
   level: number
+  /** On a phone: fills the sheet, and a submenu takes its place instead of opening beside it. */
+  sheet: boolean
 }
 
 const VIEWPORT_MARGIN = 8
 
-function MenuList({ label, entries, anchor, onCloseAll, onBack, level }: MenuListProps) {
+function MenuList({ label, entries, anchor, onCloseAll, onBack, level, sheet }: MenuListProps) {
   const listRef = useRef<HTMLUListElement>(null)
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([])
   const [openIndex, setOpenIndex] = useState<number | null>(null)
   const [submenuAnchor, setSubmenuAnchor] = useState<Anchor | null>(null)
+  const returnTo = useRef<number | null>(null)
+  const settled = useSettled()
 
   const focusable = entries.flatMap((entry, index) => (entry.kind === 'item' ? [index] : []))
 
@@ -100,6 +149,10 @@ function MenuList({ label, entries, anchor, onCloseAll, onBack, level }: MenuLis
   useLayoutEffect(() => {
     const list = listRef.current
     if (!list) {
+      return
+    }
+    if (sheet) {
+      itemRefs.current[focusable[0]]?.focus({ preventScroll: true })
       return
     }
     const { width, height } = list.getBoundingClientRect()
@@ -115,6 +168,14 @@ function MenuList({ label, entries, anchor, onCloseAll, onBack, level }: MenuLis
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // Back from a submenu, whose place this level took: its item is on screen again only now.
+  useLayoutEffect(() => {
+    if (openIndex === null && returnTo.current !== null) {
+      itemRefs.current[returnTo.current]?.focus()
+      returnTo.current = null
+    }
+  }, [openIndex])
+
   function openSubmenu(index: number) {
     const rect = itemRefs.current[index]?.getBoundingClientRect()
     if (rect) {
@@ -125,10 +186,8 @@ function MenuList({ label, entries, anchor, onCloseAll, onBack, level }: MenuLis
 
   function closeSubmenu() {
     const index = openIndex
+    returnTo.current = index
     setOpenIndex(null)
-    if (index !== null) {
-      itemRefs.current[index]?.focus()
-    }
   }
 
   function activate(index: number) {
@@ -218,70 +277,120 @@ function MenuList({ label, entries, anchor, onCloseAll, onBack, level }: MenuLis
 
   const openEntry = openIndex !== null ? entries[openIndex] : null
 
-  return (
-    <>
-      <ul ref={listRef} className={styles.menu} role="menu" aria-label={label} data-context-menu onContextMenu={(e) => e.preventDefault()}>
-        {entries.map((entry, index) => {
-          if (entry.kind === 'separator') {
-            return <li key={index} role="separator" className={styles.separator} />
-          }
-          if (entry.kind === 'header') {
-            return (
-              <li key={index} role="presentation" className={styles.header}>
-                {entry.label}
-              </li>
-            )
-          }
-          const hasSubmenu = Boolean(entry.submenu)
+  const submenu =
+    openEntry?.kind === 'item' && openEntry.submenu && submenuAnchor ? (
+      <MenuList
+        key={openIndex}
+        label={openEntry.label}
+        entries={openEntry.submenu}
+        anchor={submenuAnchor}
+        onCloseAll={onCloseAll}
+        onBack={closeSubmenu}
+        level={level + 1}
+        sheet={sheet}
+      />
+    ) : null
+  if (sheet && submenu) {
+    return submenu
+  }
+
+  // A menu that starts with a heading (the host's name) shows it as the sheet's title.
+  const heading = sheet && level === 0 && entries[0]?.kind === 'header' ? entries[0].label : null
+  const list = (
+    <ul
+      ref={listRef}
+      className={sheet ? styles.sheetList : styles.menu}
+      role="menu"
+      aria-label={label}
+      data-context-menu
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      {entries.map((entry, index) => {
+        if (index === 0 && heading !== null) {
+          return null
+        }
+        if (entry.kind === 'separator') {
+          return <li key={index} role="separator" className={styles.separator} />
+        }
+        if (entry.kind === 'header') {
           return (
-            <li key={index} role="none">
-              <button
-                ref={(element) => {
-                  itemRefs.current[index] = element
-                }}
-                type="button"
-                role="menuitem"
-                tabIndex={-1}
-                className={`${styles.item} ${openIndex === index ? styles.open : ''}`}
-                aria-disabled={entry.disabled || undefined}
-                aria-haspopup={hasSubmenu ? 'menu' : undefined}
-                aria-expanded={hasSubmenu ? openIndex === index : undefined}
-                aria-keyshortcuts={entry.shortcut}
-                onClick={() => activate(index)}
-                onKeyDown={(event) => handleKeyDown(event, index)}
-                onPointerEnter={() => {
-                  itemRefs.current[index]?.focus()
-                  if (hasSubmenu && !entry.disabled) {
-                    openSubmenu(index)
-                  } else if (openIndex !== null) {
-                    setOpenIndex(null)
-                  }
-                }}
-              >
-                <span className={styles.label}>{entry.label}</span>
-                {entry.detail ? <span className={styles.detail}>{entry.detail}</span> : null}
-                {entry.shortcut ? <kbd className={styles.shortcut}>{entry.shortcut}</kbd> : null}
-                {hasSubmenu ? (
-                  <svg className={styles.chevron} viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
-                    <path d="M4.5 2.5 8 6l-3.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-                  </svg>
-                ) : null}
-              </button>
+            <li key={index} role="presentation" className={styles.header}>
+              {entry.label}
             </li>
           )
-        })}
-      </ul>
-      {openEntry?.kind === 'item' && openEntry.submenu && submenuAnchor ? (
-        <MenuList
-          key={openIndex}
-          label={openEntry.label}
-          entries={openEntry.submenu}
-          anchor={submenuAnchor}
-          onCloseAll={onCloseAll}
-          onBack={closeSubmenu}
-          level={level + 1}
-        />
-      ) : null}
+        }
+        const hasSubmenu = Boolean(entry.submenu)
+        return (
+          <li key={index} role="none">
+            <button
+              ref={(element) => {
+                itemRefs.current[index] = element
+              }}
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              className={`${styles.item} ${openIndex === index ? styles.open : ''}`}
+              aria-disabled={entry.disabled || undefined}
+              aria-haspopup={hasSubmenu ? 'menu' : undefined}
+              aria-expanded={hasSubmenu ? openIndex === index : undefined}
+              aria-keyshortcuts={entry.shortcut}
+              onClick={() => {
+                if (!sheet || settled()) {
+                  activate(index)
+                }
+              }}
+              onKeyDown={(event) => handleKeyDown(event, index)}
+              onPointerEnter={(event) => {
+                // A finger "enters" as it lands: opening a submenu then would put it under the finger, to be tapped too.
+                if (sheet || event.pointerType === 'touch') {
+                  return
+                }
+                itemRefs.current[index]?.focus()
+                if (hasSubmenu && !entry.disabled) {
+                  openSubmenu(index)
+                } else if (openIndex !== null) {
+                  setOpenIndex(null)
+                }
+              }}
+            >
+              <span className={styles.label}>{entry.label}</span>
+              {entry.detail ? <span className={styles.detail}>{entry.detail}</span> : null}
+              {entry.shortcut ? <kbd className={styles.shortcut}>{entry.shortcut}</kbd> : null}
+              {hasSubmenu ? (
+                <svg className={styles.chevron} viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+                  <path d="M4.5 2.5 8 6l-3.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+                </svg>
+              ) : null}
+            </button>
+          </li>
+        )
+      })}
+    </ul>
+  )
+
+  return sheet ? (
+    <div className={styles.sheet}>
+      <div className={styles.sheetHeader}>
+        {level > 0 ? (
+          <button type="button" className={styles.sheetButton} onClick={onBack} aria-label="Back">
+            <svg viewBox="0 0 12 12" width="18" height="18" aria-hidden="true">
+              <path d="M7.5 2.5 4 6l3.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+            </svg>
+          </button>
+        ) : null}
+        <span className={styles.sheetTitle}>{heading ?? label}</span>
+        <button type="button" className={styles.sheetButton} onClick={onCloseAll} aria-label="Close menu">
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+            <path d="M3.5 3.5l9 9m0-9l-9 9" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+          </svg>
+        </button>
+      </div>
+      {list}
+    </div>
+  ) : (
+    <>
+      {list}
+      {submenu}
     </>
   )
 }

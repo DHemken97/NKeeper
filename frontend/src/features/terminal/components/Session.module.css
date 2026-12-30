@@ -519,3 +519,93 @@
   overflow: hidden;
   background: #000;
 }
+
+/* The keys a phone's keyboard lacks, under the terminal (inside it, so they're there in full screen too). */
+.withKeys .terminal {
+  bottom: 2.75rem;
+}
+
+.keys {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  height: 2.75rem;
+  background: var(--color-surface);
+  border-top: 1px solid var(--color-border);
+}
+
+.keys button {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--color-text);
+  border: 0;
+  border-right: 1px solid var(--color-border);
+  font-size: 0.875rem;
+}
+
+.keys button:last-child {
+  border-right: 0;
+}
+
+.keys button:active,
+.keys button[aria-pressed='true'] {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+/* Phones: the bar's buttons go to a second line rather than past the edge, and tables scroll sideways. */
+@media (max-width: 768px) {
+  .statusBar {
+    flex-wrap: wrap;
+    padding-inline: var(--space-3);
+  }
+
+  .statusText {
+    white-space: nowrap;
+  }
+
+  .target {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .statusActions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .terminal {
+    left: var(--space-1);
+  }
+
+  .vmList {
+    padding: var(--space-3);
+  }
+
+  .vmTable th,
+  .vmTable td {
+    padding-inline: var(--space-2);
+  }
+
+  .vmName {
+    min-width: 9rem;
+  }
+
+  .vmTable td:not([class]) {
+    min-width: 5.5rem;
+  }
+
+  .eventMessage,
+  .logMessage {
+    min-width: 16rem;
+    max-width: none;
+  }
+
+  .card {
+    max-height: 100%;
+    overflow-y: auto;
+    padding: var(--space-4);
+  }
+}

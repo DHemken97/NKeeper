@@ -76,3 +76,26 @@
   background: var(--color-surface);
   color: var(--color-text);
 }
+
+@media (pointer: coarse) {
+  .add {
+    min-height: 2.5rem;
+  }
+
+  .chip {
+    line-height: 2.25rem;
+  }
+
+  .remove {
+    width: 2.25rem;
+    height: 2.25rem;
+  }
+}
+
+@media (max-width: 768px) {
+  .add {
+    flex: 1 1 5rem;
+    min-width: 0;
+    max-width: 12rem;
+  }
+}

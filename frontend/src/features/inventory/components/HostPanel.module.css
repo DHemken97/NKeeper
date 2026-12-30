@@ -336,3 +336,56 @@
   grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
   gap: var(--space-3);
 }
+
+@media (max-width: 640px) {
+  .header {
+    gap: var(--space-3);
+    padding-top: var(--space-2);
+  }
+
+  .body {
+    padding-top: var(--space-4);
+  }
+
+  .footer {
+    gap: var(--space-2);
+  }
+
+  .footer button {
+    padding: 0 var(--space-4);
+    white-space: nowrap;
+  }
+
+  .properties {
+    column-gap: var(--space-4);
+  }
+}
+
+/* Fingers need room between things to tap. */
+@media (pointer: coarse) {
+  .chip {
+    line-height: 2.25rem;
+  }
+
+  .link {
+    min-height: 2.25rem;
+  }
+}
+
+/* A phone held sideways: the panel scrolls as a whole; only the form's buttons stay in place. */
+@media (pointer: coarse) and (max-height: 500px) {
+  .panel {
+    overflow-y: auto;
+  }
+
+  .body {
+    flex: none;
+    overflow: visible;
+  }
+
+  .footer {
+    position: sticky;
+    bottom: 0;
+    margin-top: auto;
+  }
+}

@@ -106,3 +106,23 @@
   align-items: center;
   gap: var(--space-2);
 }
+
+.choice select {
+  min-height: 2.25rem;
+  padding: 0 var(--space-2);
+  background: var(--color-input);
+  color: var(--color-text);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+}
+
+@media (max-width: 480px) {
+  .choice:has(select) {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .choice select {
+    min-height: 2.75rem;
+  }
+}

@@ -37,7 +37,7 @@ After sign-in, NKeeper is a single page in the spirit of mRemoteNG:
 - **On the left:** the host tree, with search, group-by and sort.
 - **On the right:** the selected host's details (or its editor) and a tab for each open session.
 
-On a phone, the two panes show one at a time.
+On a phone, the two panes show one at a time. On touch screens, **⋮** beside a host or group (or a long press) opens its menu; on a phone the menu is a sheet at the bottom of the screen, showing one level at a time, with **‹** to go back. Terminals get a row of keys that phone keyboards lack: Esc, Tab, Ctrl (held for the next character you type) and the arrows.
 
 - **Search** matches every word against names, addresses, MAC, description, tags, services and account names. Every term must match, and case doesn't matter:
   - `-kvma` finds hosts with that text in any field;
@@ -245,7 +245,7 @@ Right-click a host in the tree, or press the Menu key or Shift+F10 on it, then c
 **Connect** lists the clients: SSH, Telnet, RDP, VNC, RPC, web interfaces, iDRAC and VM consoles. The tools that do more than open a client are under **Connect ▸ Tools**: **Files**, **Storage**, **Journal**, **SELinux** and **Connection Monitor** (on an SSH service), **Event Log Viewer** (on an RPC service), **KVM** (a hypervisor's VMs), **MS SQL**, **Oracle**, **SAP ASE** and **Replication Server**.
 
 - **Double-click** a host to connect with its first connectable service and first suitable credential. If none fits, you're asked for a login.
-- The **Connect** button in the host details opens the same menu, which is the way to connect on touch screens.
+- The **Connect** button in the host details opens the same menu, as **⋮** beside a host does on touch screens.
 - **Enter credentials…** connects with a one-off login that is used once and never saved. Such sessions can't reconnect without typing it again.
 - When a session ends normally (e.g. `exit`, or signing out of Windows), its tab closes. A session that fails stays open to show why, with **Try again** or **Reconnect**.
 - Close a tab with its **×**, or middle-click it.
