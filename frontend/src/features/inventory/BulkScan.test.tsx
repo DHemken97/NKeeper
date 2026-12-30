@@ -74,7 +74,7 @@ const findings = (mac: string): ScanFindings => ({
   neighbors: [],
 })
 
-function renderWorkspace(scan: (hostId: string, body: Record<string, unknown>) => Response, hosts: Host[] = [noLogin, web1, web2]) {
+function renderWorkspace(scan: (hostId: string, body: Record<string, unknown>, signal?: AbortSignal | null) => Response | Promise<Response>, hosts: Host[] = [noLogin, web1, web2]) {
   const scans: { hostId: string; body: Record<string, unknown> }[] = []
   const saved: Record<string, Record<string, unknown>> = {}
   mockFetch({
@@ -88,7 +88,7 @@ function renderWorkspace(scan: (hostId: string, body: Record<string, unknown>) =
   function record(hostId: string, init: RequestInit) {
     const body = JSON.parse(String(init.body)) as Record<string, unknown>
     scans.push({ hostId, body })
-    return scan(hostId, body)
+    return scan(hostId, body, init.signal)
   }
   function save(hostId: string, init: RequestInit) {
     saved[hostId] = JSON.parse(String(init.body)) as Record<string, unknown>
@@ -138,6 +138,34 @@ describe('bulk internal scans', () => {
 
     await waitFor(() => expect(saved['h-web1']).toMatchObject({ macAddress: 'AA:BB:CC:00:00:01', tags: [{ name: 'os', value: 'Debian GNU/Linux 12 (bookworm)' }] }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  it('stop the hosts being scanned, and start no more, when stopped', async () => {
+    const signals: AbortSignal[] = []
+    const { scans, user } = renderWorkspace(
+      (_hostId, _body, signal) =>
+        new Promise((_resolve, reject) => {
+          signals.push(signal!)
+          signal!.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
+        }),
+      Array.from({ length: 8 }, (_, i) => makeHost(`web${i + 1}`)),
+    )
+
+    await user.click(await screen.findByRole('button', { name: /^web1/ }))
+    await user.keyboard('{Shift>}')
+    await user.click(screen.getByRole('button', { name: /^web8/ }))
+    await user.keyboard('{/Shift}')
+    await user.click(within(await screen.findByRole('form', { name: '8 hosts selected' })).getByRole('button', { name: 'Internal scan…' }))
+    await user.click(await screen.findByRole('button', { name: 'Scan 8 hosts' }))
+    // Not over HTTP/2 here: some of the browser's connections are left for the rest of NKeeper.
+    await waitFor(() => expect(scans).toHaveLength(3))
+
+    await user.click(screen.getByRole('button', { name: 'Stop' }))
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(signals.map((s) => s.aborted)).toEqual([true, true, true])
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(scans).toHaveLength(3)
   })
 
   it('can trust new host keys, and log in to every host with one login', async () => {

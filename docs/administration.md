@@ -106,6 +106,8 @@ With email set up, **Email 2FA challenge code** can be turned on for any user, w
 
 **Users a scan ticks for you:** when a scan finds more new local users than this, they all start unticked, and you tick the ones you want as credentials. At 0 they're never ticked. Lowering a limit doesn't touch hosts that already have more: they can still be edited and saved, but can't gain more until they're under it. Changes are audited (`settings.limits`).
 
+**The web page's connection:** NKeeper serves HTTPS over HTTP/2, so any number of scans share one browser connection. Over HTTP/1.1 (plain HTTP on localhost, or an outer proxy that only speaks it) a browser has six in all, so a bulk scan runs at most 3 hosts at once there, whatever is set here, and the rest of NKeeper stays usable.
+
 **Hosts a bulk scan runs at once:** an internal scan of several hosts (from the bulk panel) scans this many at the same time. Remote Desktop scans have their own, smaller number, on top of the SSH and RPC ones, because each holds a whole desktop session in guacd for a minute or two. Raise them for large batches if the NKeeper server and guacd have room.
 
 **Disk space to keep free when zipping:** a folder download is zipped in the NKeeper server's temp folder first. It's refused if the folder's size plus this amount is more than that disk has free. The check uses the folder's full size, without allowing for compression, and only runs when the download starts, so several at once can still use more. At 0 a folder may use all the free space.

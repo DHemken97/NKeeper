@@ -47,11 +47,13 @@ export function ScanDialog({ host, kind, login, onClose, onApplied, canAddHosts 
     if (!running) {
       return
     }
-    let cancelled = false
-    const scan = kind === 'internal' ? hostsApi.scanInternal(host.id, login!, trust) : hostsApi.scanExternal(host.id)
+    // Closing the dialog stops the scan itself, not only the wait for it.
+    const controller = new AbortController()
+    const { signal } = controller
+    const scan = kind === 'internal' ? hostsApi.scanInternal(host.id, login!, trust, signal) : hostsApi.scanExternal(host.id, signal)
     scan.then(
       (response) => {
-        if (cancelled) {
+        if (signal.aborted) {
           return
         }
         if (response.status === 'trustRequired' && response.hostKey) {
@@ -61,14 +63,12 @@ export function ScanDialog({ host, kind, login, onClose, onApplied, canAddHosts 
         }
       },
       (error: unknown) => {
-        if (!cancelled) {
+        if (!signal.aborted) {
           setPhase({ kind: 'failed', message: error instanceof ApiError ? error.message : 'The scan failed.' })
         }
       },
     )
-    return () => {
-      cancelled = true
-    }
+    return () => controller.abort()
     // `attempt` re-runs the scan (e.g. after trusting the host key).
   }, [running, attempt, kind, host.id, login, trust])
 

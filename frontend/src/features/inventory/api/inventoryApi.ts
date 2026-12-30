@@ -25,11 +25,11 @@ export const hostsApi = {
   forgetTrustedKeys: (id: string) => api.delete(`/api/hosts/${id}/trusted-keys`),
   /** Import an mRemoteNG connection file. Administrators only. */
   importMRemoteNg: (input: HostImportInput) => api.post<HostImportResult>('/api/hosts/import', { body: input }),
-  /** Internal scan: one SSH login that reads the host's own state. Nothing is saved. */
-  scanInternal: (id: string, login: InternalScanLogin, trustFingerprint?: string) =>
-    api.post<ScanResponse>(`/api/hosts/${id}/scan/internal`, { body: { ...login, trustFingerprint } }),
-  /** External scan: the server probes the host's address over the network. Nothing is saved. */
-  scanExternal: (id: string) => api.post<ScanResponse>(`/api/hosts/${id}/scan/external`, { body: {} }),
+  /** Internal scan: one SSH login that reads the host's own state. Nothing is saved. Aborting it stops the scan on the server and the host. */
+  scanInternal: (id: string, login: InternalScanLogin, trustFingerprint: string | undefined, signal: AbortSignal) =>
+    api.post<ScanResponse>(`/api/hosts/${id}/scan/internal`, { body: { ...login, trustFingerprint }, signal }),
+  /** External scan: the server probes the host's address over the network. Nothing is saved. Aborting it stops the scan. */
+  scanExternal: (id: string, signal: AbortSignal) => api.post<ScanResponse>(`/api/hosts/${id}/scan/external`, { body: {}, signal }),
   /** Record where VMs run (from a scan of their hypervisor); returns the updated guests. */
   linkVirtualMachines: (links: HypervisorLink[]) => api.post<Host[]>('/api/hosts/hypervisor-links', { body: { links } }),
   /** Apply the same tag and "runs on" changes to many hosts; returns them as they now are. */
