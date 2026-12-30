@@ -55,6 +55,7 @@ Linux uses `--option value`; Windows uses `-Option value`. Run `scripts/setup.sh
 | `--https-port N` / `--http-port N` | `-HttpsPort N` / `-HttpPort N` | HTTPS port (default 443) and the HTTP port that redirects to it (default 80) |
 | `--web-domain D` | `-WebDomain D` | Separate domain for web sessions (see [DNS](#dns-for-web-sessions)) |
 | `--cert F --key F` | `-CertificateFile F -KeyFile F` (Docker), `-CertificateThumbprint T` (IIS) | Use your own certificate (see [HTTPS](#https-and-certificates)) |
+| `--new-ca` | — | Replace NKeeper's private CA with a new, name-constrained one (see [HTTPS](#https-and-certificates)) |
 | `--admin-user`, `--admin-email`, `--admin-password` | `-AdminUser`, `-AdminEmail`, `-AdminPassword` | First administrator, without asking |
 | — | `-ConnectionString S` | IIS: use an existing PostgreSQL database instead of installing PostgreSQL |
 | `--install-docker` | — | Install Docker without asking if it's missing |
@@ -78,12 +79,14 @@ scripts/setup.sh --yes --hostname nkeeper.corp.example.com,10.0.0.20 --admin-ema
 - **Firewall:** on Windows, the script adds a firewall rule for domain and private networks when run as administrator.
 
 **Native Linux:**
-- **Packages:** PostgreSQL, nginx, OpenSSL and Python 3 from the distribution. Impacket (for scanning Windows hosts and reading their event logs) goes in its own Python environment in `/opt/impacket`; if it can't be downloaded, setup warns and only those two are affected. The script creates the `nkeeper` database and login, and allows password sign-in for it over loopback.
+- **Packages:** PostgreSQL, nginx, OpenSSL and Python 3 from the distribution. Impacket (for scanning Windows hosts and reading their event logs) goes in its own Python environment in `/opt/impacket`; if it can't be downloaded, setup warns and only those two are affected. The script creates the `nkeeper` database and role. The API signs in over PostgreSQL's Unix socket as the `nkeeper` system user (peer authentication), so there's no database password. Older installs are switched over on upgrade: the role's password is cleared and its loopback lines in `pg_hba.conf` are replaced.
 - **Build tools:** a private .NET 10 SDK and Node.js 22 in `/var/cache/nkeeper-build`. Your checkout isn't touched; the build runs on a copy.
-- **Application:** installed to `/opt/nkeeper` and run by the `nkeeper` systemd service as the `nkeeper` user, with sandboxing. It listens on `127.0.0.1:5080`, with settings and secrets in `/etc/nkeeper/nkeeper.env` (root only). The certificate that encrypts the stored keys is generated once as `/etc/nkeeper/data-protection.pem`: [back it up](administration.md#backups-and-restores) apart from the database.
+- **Application:** installed to `/opt/nkeeper` (owned by root) and run by the `nkeeper` systemd service as the `nkeeper` user, with sandboxing (see [Security](security.md#deployment)). It listens on `127.0.0.1:5080`, with settings in `/etc/nkeeper/nkeeper.env` (root only). The certificate that encrypts the stored keys is generated once as `/etc/nkeeper/data-protection.pem`: [back it up](administration.md#backups-and-restores) apart from the database.
 - **Web server:** nginx config in `/etc/nginx/conf.d/nkeeper.conf` and `nkeeper-tls.conf`, with snippets in `/etc/nginx/snippets/nkeeper/` and certificates in `/etc/nginx/nkeeper-tls/`.
 - **guacd:** the `nkeeper-guacd` container (Docker) or service (Podman), on `127.0.0.1:4822`.
 - **OS integration:** with SELinux enforcing, the script allows nginx to connect to the API and labels the files. It opens the ports in firewalld or ufw when either is active.
+- **Loopback limits:** neither guacd nor the API checks who connects on loopback. So an nftables table (`inet nkeeper`, from `/etc/nkeeper/loopback.nft`, loaded by the `nkeeper-firewall` service) refuses new connections to guacd from anyone but the `nkeeper` service, and to the API from anyone but nginx. Root may reach both. If nftables isn't available (some containers), the script warns and goes on.
+- **Audit rules:** the Linux audit system (`auditd`, installed if missing) records reads of the key-ring certificate and the CA key, and changes to `/opt/nkeeper`, `/etc/nkeeper` and the service. It's skipped inside containers. See [Security](security.md#if-someone-gets-root).
 
 **IIS (Windows, as administrator):**
 - **Prerequisites:**
@@ -105,7 +108,9 @@ NKeeper needs HTTPS anywhere but `localhost`: its session cookie is `Secure`, so
 - `localhost`;
 - `*.web.<name>` for each name (web sessions).
 
-The certificate is renewed automatically when the names change. In Docker, it's also renewed within 30 days of expiry on any restart. The setup script saves the CA's certificate as **`nkeeper-ca.crt`** in the repository folder. Install it as a trusted root on each client machine:
+The certificate is renewed automatically when the names change.
+
+**The CA is name-constrained.** It may only sign for the names you gave (and their subdomains), `localhost`, and the address ranges your IP addresses are in: the whole private range (such as `192.168.0.0/16`) for a private address, so a new DHCP lease still works, or only the address itself for a public one. So if someone copies its key, browsers that trust it still refuse anything it signs for other sites. If you later add a name the CA doesn't cover (a new domain or a public address), NKeeper makes a new CA, says so, and you install the new `nkeeper-ca.crt` on clients again. CAs made before this change aren't constrained: NKeeper keeps using them, and warns at each start. Run `scripts/setup.sh --new-ca` to replace one, then install the new CA on clients and remove the old one. In Docker, it's also renewed within 30 days of expiry on any restart. The setup script saves the CA's certificate as **`nkeeper-ca.crt`** in the repository folder. Install it as a trusted root on each client machine:
 
 | Client | How |
 | --- | --- |
