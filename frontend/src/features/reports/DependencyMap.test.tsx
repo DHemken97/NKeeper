@@ -170,6 +170,32 @@ describe('dependency graph', () => {
   })
 })
 
+describe('a host’s other addresses', () => {
+  const idrac = (address: string) => ({ protocol: 'Idrac' as const, port: null, label: null, address })
+  const edges = (list: Host[], recorded: HostConnection[], excluded: string[] = []) =>
+    buildDependencyGraph(list, recorded, null, [], new Set(excluded)).edges.map((e) => `${e.from} ${e.to} ${e.via ? `${e.via.label} ${e.via.address}` : '-'}`).sort()
+  const servers = [hosts[2], host('srv', 'srv01', '10.1.3.1', { services: [idrac('10.9.9.1')] })]
+  const recorded = [connection('app', '10.1.3.1', 443, 'HTTPS'), connection('app', '10.9.9.1', 443, 'HTTPS')]
+
+  it('are the host’s: its iDRAC isn’t a box of its own, and stays a connection of its own', () => {
+    expect(edges(servers, recorded)).toEqual(['h:app h:srv -', 'h:app h:srv iDRAC 10.9.9.1'])
+
+    const graph = buildDependencyGraph(servers, recorded)
+    expect([...graph.nodes.keys()].sort()).toEqual(['h:app', 'h:srv'])
+    expect(connectionsCsv(graph.edges.filter((e) => e.via), graph.nodes)).toContain('app01,10.1.1.6,srv01,10.9.9.1,443,tcp,HTTPS')
+  })
+
+  it('go with an excluded host, or can be excluded alone', () => {
+    expect(edges(servers, recorded, ['h:srv'])).toEqual([])
+    expect(edges(servers, recorded, ['ip:10.9.9.1'])).toEqual(['h:app h:srv -'])
+  })
+
+  it('aren’t guessed: a main address wins, and one that two hosts give is neither’s', () => {
+    expect(edges([...servers, host('other', 'other01', '10.9.9.1')], [recorded[1]])).toEqual(['h:app h:other -'])
+    expect(edges([...servers, host('srv2', 'srv02', '10.1.3.2', { services: [idrac('10.9.9.1')] })], [recorded[1]])).toEqual(['h:app ip:10.9.9.1 -'])
+  })
+})
+
 describe('excluded nodes', () => {
   it('leaves out every connection from or to them, also an excluded address a host has since been added for', () => {
     const edges = (...ids: string[]) =>

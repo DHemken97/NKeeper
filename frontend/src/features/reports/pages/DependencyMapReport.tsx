@@ -379,6 +379,7 @@ export function DependencyMapReport() {
                       <td>{from.hostId ? <Link to={`/?host=${from.hostId}`}>{from.label}</Link> : from.label}</td>
                       <td>
                         {to.hostId ? <Link to={`/?host=${to.hostId}`}>{to.label}</Link> : <span className={reportStyles.mono}>{to.label}</span>}
+                        {e.via ? <span className={styles.muted}> · its {e.via.label}, {e.via.address}</span> : null}
                         {e.mutual ? <span className={styles.muted}> · both ways</span> : null}
                       </td>
                       <td className={reportStyles.mono}>{servicesByKey.get(e.serviceKey)?.label}</td>
@@ -534,7 +535,7 @@ function MapCanvas({ view, zoom, focus, selected, colorOf, onSelect, onHover, on
                 {/* A wider, invisible line to hover. */}
                 <path d={path} fill="none" stroke="transparent" strokeWidth={10} className={styles.edgeHit}>
                   <title>
-                    {`${from} → ${to}\n${e.service ?? 'Port'} (${e.port}/${e.transport})${e.mutual ? '\nThey connect to each other' : ''}\nSeen ${e.timesSeen} ${e.timesSeen === 1 ? 'time' : 'times'}, last ${dateFormat.format(new Date(e.lastSeenUtc))}`}
+                    {`${from} → ${to}\n${e.service ?? 'Port'} (${e.port}/${e.transport})${e.via ? `\nTo its ${e.via.label}, ${e.via.address}` : ''}${e.mutual ? '\nThey connect to each other' : ''}\nSeen ${e.timesSeen} ${e.timesSeen === 1 ? 'time' : 'times'}, last ${dateFormat.format(new Date(e.lastSeenUtc))}`}
                   </title>
                 </path>
                 {focus !== null && lit && Math.hypot(dx, dy) > 120 ? (
@@ -630,6 +631,7 @@ function Details({ nodeId, graphEdges, nodes, host, colorOf, forgetError, onForg
     <li key={e.id}>
       <span className={styles.swatch} style={{ background: colorOf(e) }} aria-hidden="true" />
       {name(other)} <span className={styles.muted}>· {e.service ?? 'port'} {e.port}/{e.transport}</span>
+      {e.via ? <span className={styles.muted}> · {e.via.label} {e.via.address}</span> : null}
       {e.mutual ? <span className={styles.muted}> · both ways</span> : null}
     </li>
   )
