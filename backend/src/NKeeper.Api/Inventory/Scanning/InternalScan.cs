@@ -72,6 +72,24 @@ internal static class InternalScan
         # Only root may read it on most systems; sudo is tried only where it needs no password.
         f=/sys/class/dmi/id/product_serial
         if [ -r "$f" ]; then cat "$f"; elif [ -e "$f" ]; then sudo -n cat "$f" 2>/dev/null || echo '(unreadable)'; fi
+        s idrac
+        # A Dell server's own iDRAC, asked over the server's internal bus (IPMI, or Dell's racadm), as root.
+        # Only what's installed is used, and no driver is loaded.
+        case "$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null)" in Dell*)
+          printf 'model %s\n' "$(cat /sys/class/dmi/id/product_name 2>/dev/null)"
+          p=''; [ "$(id -u)" = 0 ] || p='sudo -n'
+          command -v timeout >/dev/null 2>&1 && t='timeout 10' || t=''
+          i=''; for c in "$(command -v ipmitool 2>/dev/null)" /usr/bin/ipmitool /usr/sbin/ipmitool /sbin/ipmitool; do [ -n "$i" ] || { [ -x "$c" ] && i=$c; }; done
+          r=''; for c in "$(command -v racadm 2>/dev/null)" /opt/dell/srvadmin/bin/idracadm7 /opt/dell/srvadmin/sbin/racadm; do [ -n "$r" ] || { [ -x "$c" ] && r=$c; }; done
+          if [ -z "$i$r" ]; then echo notool
+          elif ! $p true 2>/dev/null; then echo noroot
+          else
+            a=''
+            [ -z "$i" ] || a=$($p $t "$i" lan print 1 2>/dev/null | sed -n 's/^IP Address  *: *\([0-9.]*\).*/\1/p' | head -n 1)
+            case "$a" in ''|0.0.0.0) [ -z "$r" ] || a=$($p $t "$r" getniccfg 2>/dev/null | sed -n 's/^IP Address  *= *\([0-9.]*\).*/\1/p' | head -n 1) ;; esac
+            printf 'address %s\n' "$a"
+          fi ;;
+        esac
         s libvirtvms
         if command -v virsh >/dev/null 2>&1; then
           v='virsh -r -c qemu:///system'; $v uri >/dev/null 2>&1 || v='virsh -c qemu:///system'
@@ -293,6 +311,7 @@ internal static class InternalScan
             ClusterNodes = clusterNodes,
             Connections = connections,
             OwnAddresses = ownAddresses,
+            IdracAddress = virtualization is null ? IdracAddress(Lines(sections, "idrac"), notes) : null,
             ProxmoxCluster = Lines(sections, "proxmox").Select(l => l.Split('	', 2)).FirstOrDefault(f => f[0] == "cluster" && f.Length == 2)?[1].Trim() is { Length: > 0 } cluster
                 ? cluster[..Math.Min(cluster.Length, HostTag.ValueMaxLength)]
                 : null,
@@ -311,6 +330,28 @@ internal static class InternalScan
             : Value("bytes") is { } bytes ? bytes / (1024 * 1024)
             : (long?)null;
         return mib is > 0 and <= int.MaxValue ? (int)mib : null;
+    }
+
+    /// <summary>
+    /// A Dell server's iDRAC address, or null. When it couldn't be read, a note says how to get it, but only
+    /// for PowerEdge servers: Dell's desktops have no iDRAC.
+    /// </summary>
+    private static string? IdracAddress(List<string> lines, List<string> notes)
+    {
+        string? Value(string key) => lines.FirstOrDefault(l => l.StartsWith(key + " ", StringComparison.Ordinal))?[(key.Length + 1)..].Trim();
+        if (Value("address") is { } address && IPAddress.TryParse(address, out var ip) && ip.ToString() == address && ConnectionCapture.IsWorthKeeping(address))
+        {
+            return address;
+        }
+
+        if (Value("model")?.StartsWith("PowerEdge", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            notes.Add(lines.Contains("notool") ? "This is a Dell server, but its iDRAC's address couldn't be read: that needs ipmitool on the server (e.g. apt install ipmitool, or dnf install ipmitool)."
+                : lines.Contains("noroot") ? "This is a Dell server, but its iDRAC's address can only be read as root: scan as root, or as a user who may use sudo."
+                : "This is a Dell server, but its iDRAC didn't give an address: it may have no network set up, or the server's IPMI driver isn't loaded (modprobe ipmi_si ipmi_devintf).");
+        }
+
+        return null;
     }
 
     /// <summary>Placeholders firmware ships when no serial number was set.</summary>

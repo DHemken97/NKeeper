@@ -193,6 +193,28 @@ export function scanProposals(
     })
   }
 
+  const idrac = findings.idracAddress
+  const idracs = host.services.filter((s) => s.protocol === 'Idrac')
+  if (idrac && !idracs.some((s) => sameText(s.address, idrac))) {
+    // One it has already may be by hostname, or have moved: replacing its address is the user's call.
+    const current = idracs[0]?.address ?? null
+    proposals.push({
+      key: 'service-Idrac',
+      group: 'Services',
+      label: PROTOCOL_INFO.Idrac.label,
+      detail: idrac + now(current),
+      checked: idracs.length === 0,
+      apply: (draft) => {
+        const service = draft.services.find((s) => s.protocol === 'Idrac')
+        if (service) {
+          service.address = idrac
+        } else {
+          draft.services.push(newServiceDraft('Idrac', null, null, null, idrac))
+        }
+      },
+    })
+  }
+
   const newUsers = findings.users.filter((user) => !host.credentials.some((c) => sameText(c.username, user.username)))
   // A server with many accounts rarely needs each as a credential: past the limit, the user picks.
   const preselectUsers = newUsers.length <= usersPreselectedUpTo

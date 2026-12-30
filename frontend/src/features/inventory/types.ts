@@ -457,6 +457,8 @@ export interface ScanFindings {
   memoryMiB: number | null
   /** Internal scans of physical hardware: the serial number. */
   serialNumber: string | null
+  /** Internal scans of physical Dell servers running Linux: their iDRAC's IP address. */
+  idracAddress?: string | null
   /** Internal scans of Linux hosts: outgoing connections found (the host's, and its guests'), as recorded. */
   connections?: ScannedConnection[]
   /** Internal scans of Linux hosts: connections to addresses outside Settings ▸ Limits' networks, not recorded. */
