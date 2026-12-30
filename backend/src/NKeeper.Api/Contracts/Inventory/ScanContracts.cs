@@ -25,6 +25,12 @@ public sealed record InternalScanRequest : SessionStartMessage
     /// </summary>
     [Range(0, 300)]
     public int? ConnectionCaptureSeconds { get; init; }
+
+    /// <summary>
+    /// Linux scans over SSH of physical Dell PowerEdge servers: install ipmitool (from the server's own
+    /// package sources, as root) when it's missing and the iDRAC's address couldn't be read without it.
+    /// </summary>
+    public bool InstallIpmitool { get; init; }
 }
 
 /// <summary>
@@ -194,6 +200,10 @@ public sealed record ScanFindings(
 
     /// <summary>Internal scans of physical Dell servers running Linux: their iDRAC's IPv4 address, as the server itself reads it.</summary>
     public string? IdracAddress { get; init; }
+
+    /// <summary>A physical PowerEdge whose iDRAC address couldn't be read, which ipmitool or its driver might fix.</summary>
+    [JsonIgnore]
+    public bool NeedsIpmitool { get; init; }
 
     /// <summary>Whether some of the hypervisor's VMs couldn't be listed (so a VM not found may still be there).</summary>
     [JsonIgnore]

@@ -14,7 +14,9 @@ import { toHostDraft, toHostInput } from '../drafts'
 import { credentialNeedsPassword, credentialProblem } from '../hostMenu'
 import { scanPoolSizes } from '../scanConnections'
 import { scanProposals, type ScanProposal } from '../scanProposals'
-import { DEFAULT_CAPTURE_SECONDS, PROTOCOL_INFO, type Host, type InternalScanLogin, type ScanFindings, type ScannedGuest, type ServiceProtocol } from '../types'
+import { PROTOCOL_INFO, type Host, type InternalScanLogin, type ScanFindings, type ScannedGuest, type ServiceProtocol } from '../types'
+import { DEFAULT_SSH_SCAN_CHOICES, type SshScanChoices } from '../sshScanChoices'
+import { SshScanOptions } from './SshScanOptions'
 import styles from './ScanDialog.module.css'
 
 interface BulkScanDialogProps {
@@ -92,7 +94,7 @@ export function BulkScanDialog({ hosts, canAddHosts, onClose, onApplied }: BulkS
   const [password, setPassword] = useState('')
   const [domain, setDomain] = useState('')
   const [trustNewKeys, setTrustNewKeys] = useState(false)
-  const [captureSeconds, setCaptureSeconds] = useState(DEFAULT_CAPTURE_SECONDS)
+  const [choices, setChoices] = useState(DEFAULT_SSH_SCAN_CHOICES)
   const [protocols, setProtocols] = useState<ReadonlySet<ScanProtocol>>(DEFAULT_PROTOCOLS)
   const [items, setItems] = useState<Item[] | null>(null)
   const [setupError, setSetupError] = useState<string | null>(null)
@@ -129,7 +131,7 @@ export function BulkScanDialog({ hosts, canAddHosts, onClose, onApplied }: BulkS
     const initial: Item[] = hosts.map((host) => {
       const saved = savedLogin(host, protocols)
       if (mode === 'saved') {
-        const login = saved.login ? withCapture(host, saved.login, captureSeconds) : null
+        const login = saved.login ? withChoices(host, saved.login, choices) : null
         return { host, login, sshPort: saved.sshPort, status: login ? 'waiting' : 'skipped', message: saved.skip }
       }
       const [first] = scannable(host, protocols)
@@ -139,7 +141,7 @@ export function BulkScanDialog({ hosts, canAddHosts, onClose, onApplied }: BulkS
       const rpcDomain = first.service.protocol !== 'Ssh' && domain.trim() ? { domain: domain.trim() } : {}
       return {
         host,
-        login: withCapture(host, { serviceIndex: first.index, username: username.trim(), password, ...rpcDomain }, captureSeconds),
+        login: withChoices(host, { serviceIndex: first.index, username: username.trim(), password, ...rpcDomain }, choices),
         sshPort: sshPortOf(host, first.index),
         status: 'waiting',
       }
@@ -229,23 +231,7 @@ export function BulkScanDialog({ hosts, canAddHosts, onClose, onApplied }: BulkS
           ))}
           <p className={styles.muted}>A host with several is scanned over its first SSH or RPC service, and over Remote Desktop only when it has neither.</p>
         </fieldset>
-        <fieldset className={styles.group}>
-          <legend className={styles.heading}>Dependency map</legend>
-          <label className={styles.choice}>
-            Watch new outgoing connections for
-            <select value={captureSeconds} onChange={(e) => setCaptureSeconds(Number(e.target.value))} aria-label="Watch new outgoing connections for">
-              {CAPTURE_CHOICES.map(({ seconds, label }) => (
-                <option key={seconds} value={seconds}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <p className={styles.muted}>
-            Linux hosts over SSH: their open connections are always recorded. Watching also catches short ones (tcpdump, as root: only each
-            connection’s first packet, headers only). On a hypervisor it sees its VMs’ connections too. Longer watches find more.
-          </p>
-        </fieldset>
+        <SshScanOptions value={choices} onChange={setChoices} />
         <fieldset className={styles.group}>
           <legend className={styles.heading}>Log in with</legend>
           <label className={styles.choice}>
@@ -284,18 +270,10 @@ export function BulkScanDialog({ hosts, canAddHosts, onClose, onApplied }: BulkS
   )
 }
 
-/** SSH scans (Linux) watch for new connections for the dependency map; the others can't. */
-function withCapture(host: Host, login: InternalScanLogin, seconds: number): InternalScanLogin {
-  return host.services[login.serviceIndex]?.protocol === 'Ssh' ? { ...login, connectionCaptureSeconds: seconds } : login
+/** The options are for SSH scans (Linux); the others have none. */
+function withChoices(host: Host, login: InternalScanLogin, choices: SshScanChoices): InternalScanLogin {
+  return host.services[login.serviceIndex]?.protocol === 'Ssh' ? { ...login, ...choices } : login
 }
-
-const CAPTURE_CHOICES = [
-  { seconds: 0, label: 'don’t watch' },
-  { seconds: DEFAULT_CAPTURE_SECONDS, label: `${DEFAULT_CAPTURE_SECONDS} seconds` },
-  { seconds: 60, label: '1 minute' },
-  { seconds: 120, label: '2 minutes' },
-  { seconds: 300, label: '5 minutes' },
-]
 
 const STATUS: Record<Item['status'], string> = { waiting: 'Waiting', scanning: 'Scanning…', done: 'Done', failed: 'Failed', skipped: 'Skipped' }
 

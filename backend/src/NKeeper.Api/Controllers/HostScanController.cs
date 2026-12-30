@@ -90,8 +90,11 @@ public sealed class HostScanController(HostAccess access) : ControllerBase
                 .ResolveAsync(request with { HostId = id }, user, ServiceProtocol.Ssh, DefaultSshPort, cancellationToken);
             using var client = await SshCommandConnection.ConnectAsync(
                 target, request.TrustFingerprint, User.GetUserId(), services.GetRequiredService<TrustedKeyStore>(), cancellationToken);
+            // Audited before it runs: a scan stopped meanwhile doesn't undo the install.
+            var beforeInstall = () => services.GetRequiredService<AuditLog>()
+                .RecordAsync(new AuditEntry("host.install", id, $"ipmitool, if missing, and the IPMI driver · as {target.Username}"));
             var findings = await InternalScan.RunAsync(
-                client, target.Address, request.ConnectionCaptureSeconds ?? ConnectionCapture.DefaultSeconds, cancellationToken);
+                client, target.Address, request.ConnectionCaptureSeconds ?? ConnectionCapture.DefaultSeconds, request.InstallIpmitool ? beforeInstall : null, cancellationToken);
             // A hypervisor with no VMs left can still have hosts linked to it that are gone.
             var listsGuests = findings.IsKvmHost && !findings.GuestListIncomplete;
             List<GuestMatcher.Candidate>? candidates = null;
