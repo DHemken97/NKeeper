@@ -192,6 +192,9 @@ public sealed record ScanFindings(
     /// <summary>Internal scans of Proxmox nodes in a cluster: the cluster's name, recorded as a <c>cluster</c> tag.</summary>
     public string? ProxmoxCluster { get; init; }
 
+    /// <summary>Internal scans of physical Dell servers running Linux: their iDRAC's IPv4 address, as the server itself reads it.</summary>
+    public string? IdracAddress { get; init; }
+
     /// <summary>Whether some of the hypervisor's VMs couldn't be listed (so a VM not found may still be there).</summary>
     [JsonIgnore]
     public bool GuestListIncomplete { get; init; }

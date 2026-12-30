@@ -155,6 +155,7 @@ Administrators can bring in an mRemoteNG connection file with **Import** (next t
   - **Oracle**: the databases in `/etc/oratab`, the running instances (`ora_pmon_<SID>`), the listener's port, and the service names it offers (`lsnrctl status`, when the login may run it; its internal XDB, `SYS$` and GUID-named services are left out);
   - the local accounts that can log in (a real shell; root and regular users);
   - the CPU cores (`nproc`), installed memory (`lsmem`, else the kernel's total) and, on physical hardware, the serial number. Only root can read the serial number on most systems: scan as root (see [Root for NKeeper's tools](#root-for-nkeepers-tools)) to get it.
+  - on a physical **Dell server**, its **iDRAC's IP address**, offered as an iDRAC service. The server asks its own iDRAC (nothing goes over the network), which needs root and `ipmitool` (or Dell's `racadm`) on the server; on a PowerEdge, the scan's notes say what's missing. A different iDRAC address the host already has is only replaced if you tick it. Linux hosts over SSH only.
 
   **On the network, an internal scan is a single SSH login**, like an administrator's, so it suits places that don't allow scanning. The commands only read local state and contact no other machines. It needs Linux or another Unix with `sh`, or Windows with OpenSSH.
 

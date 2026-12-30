@@ -69,6 +69,29 @@ public sealed class HostHardwareTests(PostgresServerFixture postgres) : IAsyncLi
         Assert.Equal("CZ1234ABCD", InternalScan.Serial(" CZ1234ABCD "));
     }
 
+    [Theory]
+    [InlineData("model PowerEdge R750\naddress 10.9.9.1", "10.9.9.1", null)]
+    [InlineData("model PowerEdge R750\naddress 0.0.0.0", null, "didn't give an address")]
+    [InlineData("model PowerEdge R750\naddress ", null, "didn't give an address")]
+    [InlineData("model PowerEdge R750\naddress 169.254.0.1", null, "didn't give an address")]
+    [InlineData("model PowerEdge R750\nnotool", null, "needs ipmitool")]
+    [InlineData("model PowerEdge R750\nnoroot", null, "as root")]
+    [InlineData("model OptiPlex 7090\nnotool", null, null)] // a desktop: no iDRAC to look for
+    [InlineData("", null, null)]
+    public void LinuxScan_ReadsADellServersIdracAddress_OrSaysWhyNot(string section, string? address, string? note)
+    {
+        var output = ServerOutput.ReplaceLineEndings("\n").Replace("@@end", $"@@idrac\n{section}\n@@end", StringComparison.Ordinal);
+        var findings = InternalScan.Parse(output);
+
+        Assert.Equal(address, findings.IdracAddress);
+        var notes = findings.Notes.Where(n => n.Contains("iDRAC", StringComparison.Ordinal)).ToList();
+        Assert.Equal(note is null ? 0 : 1, notes.Count);
+        Assert.All(notes, n => Assert.Contains(note!, n, StringComparison.Ordinal));
+
+        // Whatever a VM's firmware says, it has no iDRAC.
+        Assert.Null(InternalScan.Parse(output.Replace("@@virt\nnone", "@@virt\nkvm", StringComparison.Ordinal)).IdracAddress);
+    }
+
     [Fact]
     public void HypervisorScan_ReadsWhatEachVmIsGiven()
     {

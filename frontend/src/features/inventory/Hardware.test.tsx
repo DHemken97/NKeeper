@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { routes } from '../../app/router'
 import { antiforgeryRoute, jsonResponse, mockFetch } from '../../test/http'
 import { AuthProvider } from '../auth/components/AuthProvider'
-import { toCloneDraft } from './drafts'
+import { toCloneDraft, toHostDraft } from './drafts'
 import { scanProposals } from './scanProposals'
 import { formatMemory, type Host, type ScanFindings } from './types'
 
@@ -136,5 +136,29 @@ describe('host hardware', () => {
       '16 GiB',
       '512 GiB',
     ])
+  })
+})
+
+describe('a scanned Dell server’s iDRAC', () => {
+  const findings = {
+    hostname: null, ipAddress: null, macAddress: null, operatingSystem: null, ports: [], isKvmHost: false, users: [], notes: [],
+    virtualization: null, guests: [], neighbors: [], cpuCores: null, memoryMiB: null, serialNumber: null, idracAddress: '10.9.9.1',
+  } satisfies ScanFindings
+  const idrac = (address: string) => ({ protocol: 'Idrac' as const, port: null, label: null, address })
+  const applied = (host: Host) => {
+    const [proposal] = scanProposals(host, findings, 22)
+    const draft = toHostDraft(host)
+    proposal.apply(draft)
+    return { checked: proposal.checked, detail: proposal.detail, services: draft.services.map((s) => [s.protocol, s.address]) }
+  }
+
+  it('is offered as a service, and replaces another address only when chosen', () => {
+    expect(applied(r750)).toEqual({ checked: true, detail: '10.9.9.1', services: [['Idrac', '10.9.9.1']] })
+    expect(applied({ ...r750, services: [idrac('r750-idrac.example.com')] })).toEqual({
+      checked: false,
+      detail: '10.9.9.1 (now r750-idrac.example.com)',
+      services: [['Idrac', '10.9.9.1']],
+    })
+    expect(scanProposals({ ...r750, services: [idrac('10.9.9.1')] }, findings, 22)).toEqual([])
   })
 })
