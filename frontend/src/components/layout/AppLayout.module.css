@@ -109,7 +109,7 @@
 
   .navLink {
     flex-shrink: 0;
-    padding: var(--space-2) var(--space-3);
+    padding: var(--space-2);
     white-space: nowrap;
   }
 
@@ -121,8 +121,25 @@
 /* Phones with a notch or home bar: keep the top bar and page clear of them. */
 .header {
   padding-top: max(var(--space-2), env(safe-area-inset-top));
+  padding-left: max(var(--space-4), env(safe-area-inset-left));
+  padding-right: max(var(--space-4), env(safe-area-inset-right));
 }
 
 .content {
-  padding-bottom: env(safe-area-inset-bottom);
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+/* A phone held sideways has little height: a thinner top bar. */
+@media (pointer: coarse) and (max-height: 500px) {
+  .header {
+    padding-top: max(var(--space-1), env(safe-area-inset-top));
+    padding-bottom: var(--space-1);
+  }
+}
+
+@media (max-width: 480px) {
+  .header {
+    padding-left: var(--space-3);
+    padding-right: var(--space-3);
+  }
 }

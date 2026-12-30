@@ -119,3 +119,22 @@
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
 }
+
+@media (pointer: coarse) {
+  .input,
+  .download {
+    min-height: 2.5rem;
+  }
+}
+
+@media (max-width: 480px) {
+  .filters > select,
+  .date {
+    flex: 1 1 100%;
+  }
+
+  .date .input {
+    flex: 1;
+    min-width: 0;
+  }
+}

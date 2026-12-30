@@ -10,6 +10,7 @@
   flex-direction: column;
   gap: var(--space-2);
   min-height: 0;
+  overflow-y: auto;
   padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
   background: var(--color-surface);
   border-right: 1px solid var(--color-border);
@@ -200,8 +201,48 @@
   }
 
   .sidebar {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-3);
+    padding-block: var(--space-2);
     border-right: 0;
     border-bottom: 1px solid var(--color-border);
+  }
+
+  .reportHeader {
+    gap: var(--space-2);
+    padding-block: var(--space-2);
+  }
+}
+
+.reportSelect {
+  flex: 1;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0 var(--space-3);
+  background: var(--color-input);
+  color: var(--color-text);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+}
+
+/* A phone held sideways: the page scrolls, with the table filling the screen below its header. */
+@media (pointer: coarse) and (max-height: 500px) {
+  .page:not(:has(.reportSelect)) {
+    grid-template-columns: 12rem minmax(0, 1fr);
+  }
+
+  .reportDescription {
+    display: none;
+  }
+
+  .report {
+    overflow-y: auto;
+  }
+
+  .report > .tableScroll {
+    flex: none;
+    max-height: 100%;
   }
 }
 

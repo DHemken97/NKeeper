@@ -136,3 +136,44 @@
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   color: var(--color-text-muted);
 }
+
+/* Fingers need bigger targets than a mouse. */
+@media (pointer: coarse) {
+  .crumb,
+  .folder,
+  .sort {
+    min-height: 2.5rem;
+  }
+
+  .crumb {
+    padding-inline: var(--space-2);
+  }
+
+  .input {
+    min-height: 2.5rem;
+  }
+}
+
+/* The table scrolls sideways on a phone; names keep a readable width. */
+@media (max-width: 768px) {
+  .browser {
+    padding: var(--space-3);
+  }
+
+  .table th,
+  .table td {
+    padding-inline: var(--space-2);
+  }
+
+  .name {
+    min-width: 9rem;
+  }
+
+  .table td:not(.name) {
+    white-space: nowrap;
+  }
+
+  .rowActions {
+    flex-wrap: nowrap;
+  }
+}

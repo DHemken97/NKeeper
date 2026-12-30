@@ -86,7 +86,7 @@
 }
 
 /* Top-level hosts (no grouping) need no space for a chevron. */
-.tree > li > .host {
+.tree > li > .row > .host {
   padding-left: var(--space-3);
 }
 
@@ -168,4 +168,44 @@
 
 .health.down {
   background: #f87171;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+}
+
+.row > .group,
+.row > .host {
+  flex: 1;
+  min-width: 0;
+}
+
+.menuButton {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  background: transparent;
+  color: var(--color-text-muted);
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.menuButton:active {
+  background: var(--color-surface-raised);
+}
+
+@media (pointer: coarse) {
+  .group {
+    min-height: 2.75rem;
+  }
+
+  .host {
+    min-height: 3rem;
+  }
 }

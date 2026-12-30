@@ -4,7 +4,9 @@
   min-width: 13rem;
   max-width: 22rem;
   max-height: calc(100vh - 16px);
+  max-height: calc(100dvh - 16px);
   overflow-y: auto;
+  overscroll-behavior: contain;
   margin: 0;
   padding: var(--space-1);
   list-style: none;
@@ -100,4 +102,115 @@
   text-overflow: ellipsis;
   text-transform: uppercase;
   white-space: nowrap;
+}
+
+/* Fingers need bigger targets than a mouse (tablets keep the menus side by side). */
+@media (pointer: coarse) {
+  .item {
+    min-height: 2.75rem;
+  }
+}
+
+/* On a phone: a sheet at the bottom of the screen, showing one level at a time. */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgb(3 7 18 / 0.7);
+}
+
+.sheet {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 36rem;
+  max-height: 85vh;
+  max-height: 85dvh;
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border-strong);
+  border-bottom: 0;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  box-shadow: var(--shadow-card);
+}
+
+.sheetHeader {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  min-height: 3rem;
+  padding: 0 var(--space-1);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.sheetTitle {
+  flex: 1;
+  min-width: 0;
+  padding: 0 var(--space-3);
+  overflow: hidden;
+  font-size: 0.9375rem;
+  font-weight: 620;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheetButton {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  background: transparent;
+  color: var(--color-text-muted);
+  border: 0;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.sheetList {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: var(--space-1) var(--space-1) max(var(--space-2), env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+
+.sheetList .item {
+  min-height: 3rem;
+  font-size: 1rem;
+}
+
+/* Nothing is highlighted until a keyboard moves to it, or a finger presses it. */
+.sheetList .item:focus:not(:focus-visible) {
+  background: transparent;
+  color: var(--color-text);
+}
+
+.sheetList .item:focus:not(:focus-visible) .detail {
+  color: var(--color-text-muted);
+}
+
+.sheetList .item:active:not([aria-disabled='true']) {
+  background: var(--color-info-bg);
+}
+
+.sheetList .item[aria-disabled='true']:focus {
+  background: transparent;
+  color: var(--color-text-subtle);
+}
+
+/* There's room for whole names here, on a second line when needed. */
+.sheetList .label {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.sheetList .shortcut {
+  display: none;
 }

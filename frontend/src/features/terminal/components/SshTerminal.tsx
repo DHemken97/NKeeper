@@ -7,6 +7,9 @@ import { apiWebSocketUrl } from '../../../lib/api'
 import { toggleFullscreen } from '../fullscreen'
 import type { RemoteSession, ServerMessage, SessionPhase } from '../types'
 import { EndedCard, OpeningCard, SessionStatusBar, TrustCard } from './SessionChrome'
+import { TOUCH, useMediaQuery } from '../../../lib/mediaQuery'
+import { withCtrl } from '../terminalKeys'
+import { TerminalKeys } from './TerminalKeys'
 import styles from './Session.module.css'
 
 interface SshTerminalProps {
@@ -50,6 +53,10 @@ export function SshTerminal({ session, active, onShowHost, onEnded }: SshTermina
   const fitRef = useRef<FitAddon | null>(null)
   const socketRef = useRef<WebSocket | null>(null)
   const connectedRef = useRef(false)
+  // Ctrl from the on-screen keys, held for the next character typed.
+  const ctrlRef = useRef(false)
+  const [ctrl, setCtrl] = useState(false)
+  const touch = useMediaQuery(TOUCH)
   // One-off passwords are sent once and then forgotten.
   const requestRef = useRef(session.request)
   const [phase, setPhase] = useState<SessionPhase>({ kind: 'connecting' })
@@ -83,7 +90,11 @@ export function SshTerminal({ session, active, onShowHost, onEnded }: SshTermina
       }
     }
     const subscriptions = [
-      terminal.onData((data) => send(encoder.encode(data))),
+      terminal.onData((data) => {
+        send(encoder.encode(ctrlRef.current ? withCtrl(data) : data))
+        ctrlRef.current = false
+        setCtrl(false)
+      }),
       // Some key sequences arrive as "binary" strings: one char per byte.
       terminal.onBinary((data) => send(Uint8Array.from(data, (c) => c.charCodeAt(0)))),
       terminal.onResize(({ cols, rows }) => send(JSON.stringify({ type: 'resize', cols, rows }))),
@@ -205,7 +216,14 @@ export function SshTerminal({ session, active, onShowHost, onEnded }: SshTermina
     terminalRef.current?.focus()
   }
 
+  function holdCtrl() {
+    ctrlRef.current = !ctrl
+    setCtrl(!ctrl)
+    terminalRef.current?.focus()
+  }
+
   const canReconnect = !session.request.oneOff
+  const showKeys = touch && phase.kind === 'connected'
 
   return (
     <div className={styles.session} hidden={!active} role="tabpanel" aria-label={`${session.title} terminal`}>
@@ -235,8 +253,17 @@ export function SshTerminal({ session, active, onShowHost, onEnded }: SshTermina
         ) : null}
       </SessionStatusBar>
 
-      <div ref={areaRef} className={styles.terminalArea}>
+      <div ref={areaRef} className={`${styles.terminalArea} ${showKeys ? styles.withKeys : ''}`}>
         <div ref={containerRef} className={styles.terminal} />
+        {showKeys ? (
+          <TerminalKeys
+            ctrl={ctrl}
+            onCtrl={holdCtrl}
+            onKey={(data) => terminalRef.current?.input(data)}
+            // Programs such as vim ask for the other form of the arrow keys.
+            onArrow={(code) => terminalRef.current?.input(`\x1b${terminalRef.current.modes.applicationCursorKeysMode ? 'O' : '['}${code}`)}
+          />
+        ) : null}
         {phase.kind === 'connecting' && !phase.target ? <OpeningCard /> : null}
         {phase.kind === 'hostKey' ? <TrustCard prompt={phase.prompt} target={phase.target} onDecide={decideHostKey} /> : null}
         {phase.kind === 'ended' ? (

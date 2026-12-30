@@ -928,3 +928,45 @@
   margin: 0;
   padding-left: var(--space-4);
 }
+
+/* Phones enlarge the editor's text to 16px (global.css): its line numbers keep in step. */
+@media (max-width: 768px) and (pointer: coarse) {
+  .gutter {
+    min-width: 2.25rem;
+    font-size: 16px;
+  }
+}
+
+/* Fingers need bigger targets than a mouse. */
+@media (pointer: coarse) {
+  .treeItem {
+    min-height: 2.5rem;
+  }
+
+  .caret {
+    align-items: center;
+    width: 2rem;
+    height: 2.5rem;
+    font-size: 1rem;
+  }
+
+  .documentTabButton,
+  .resultTabs button,
+  .segmented button,
+  .toolbarField select {
+    min-height: 2.5rem;
+  }
+
+  .documentClose {
+    min-width: 2.5rem;
+    min-height: 2.5rem;
+  }
+
+  .splitterColumns {
+    width: 12px;
+  }
+
+  .splitterRows {
+    height: 12px;
+  }
+}

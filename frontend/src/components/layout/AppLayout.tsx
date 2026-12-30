@@ -6,6 +6,7 @@ import { useAuth } from '../../features/auth/context'
 import { isAdministrator } from '../../features/auth/types'
 import { WorkspacePage } from '../../features/inventory/pages/WorkspacePage'
 import { useHotkeys } from '../../lib/hotkeys'
+import { useMediaQuery } from '../../lib/mediaQuery'
 import { Alert } from '../ui/Alert'
 import { ContextMenu } from '../ui/ContextMenu'
 import { Logo } from '../ui/Logo'
@@ -24,6 +25,8 @@ export function AppLayout() {
   const [choosingColors, setChoosingColors] = useState(false)
   const [notice, setNotice] = useState<{ kind: 'error' | 'info'; text: string } | null>(null)
   const admin = isAdministrator(user)
+  // A phone needs the room for the page links.
+  const narrow = useMediaQuery('(max-width: 480px)')
   const navigate = useNavigate()
   const { pathname, search } = useLocation()
   const [showingShortcuts, setShowingShortcuts] = useState(false)
@@ -56,7 +59,7 @@ export function AppLayout() {
   return (
     <div className={styles.shell}>
       <header className={styles.header}>
-        <Logo size={24} />
+        <Logo size={24} showName={!narrow} />
         <nav className={styles.nav} aria-label="Main">
           <NavLink to={hostsLink} end className={({ isActive }) => `${styles.navLink} ${isActive ? styles.navLinkActive : ''}`}>
             Hosts
