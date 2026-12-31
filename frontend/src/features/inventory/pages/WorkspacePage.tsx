@@ -312,6 +312,10 @@ export function WorkspacePage({ visible }: { visible: boolean }) {
   const params = visible ? urlParams : shown.params
   const shownTab = visible ? activeTab : null
 
+  const fetchedRef = useRef(resource.data)
+  useEffect(() => {
+    fetchedRef.current = resource.data
+  }, [resource.data])
   const loadedHosts = local.basedOn !== undefined && local.basedOn === resource.data ? local.hosts : resource.data
   // VMs inherit tags from the hosts they run on: worked out again whenever a host changes.
   const allHosts = useMemo(() => (loadedHosts ? withInheritedTags(loadedHosts) : loadedHosts), [loadedHosts])
@@ -394,8 +398,22 @@ export function WorkspacePage({ visible }: { visible: boolean }) {
     )
   }
 
+  /**
+   * Changes build on each other, not on what was on screen when the caller started: applying a
+   * scan saves several hosts, one after another, and each must keep the ones before it.
+   */
   function applyLocally(change: (hosts: Host[]) => Host[]) {
-    setLocal({ basedOn: resource.data, hosts: change(allHosts ?? []) })
+    const fetched = fetchedRef.current
+    setLocal((current) => ({
+      basedOn: fetched,
+      hosts: change((fetched !== undefined && current.basedOn === fetched ? current.hosts : fetched) ?? []),
+    }))
+  }
+
+  /** After a scan: hosts, trusted keys and health may have changed on the server, whether or not findings were applied. */
+  function reloadAfterScan() {
+    reloadHosts()
+    reloadHealth()
   }
 
   function saveWorkspacePreferences(groupBy: string[], nextSort: HostSort) {
@@ -1081,6 +1099,7 @@ export function WorkspacePage({ visible }: { visible: boolean }) {
               }}
               onClear={() => selectMany(new Set())}
               canAddHosts={admin}
+              onScanFinished={reloadAfterScan}
               onScanned={(changed) => applyLocally((hosts) => [...hosts.filter((h) => h.id !== changed.id), changed])}
             />
           ) : editing && (selectedId === NEW_HOST || selectedHost) ? (
@@ -1289,14 +1308,17 @@ export function WorkspacePage({ visible }: { visible: boolean }) {
           kind={scan.kind}
           login={scan.login}
           canAddHosts={admin}
-          onClose={() => setScan(null)}
+          onClose={() => {
+            setScan(null)
+            reloadAfterScan()
+          }}
           // A scan can also add hosts (VMs found on a hypervisor), so new ones join the tree.
           onApplied={(changed) => applyLocally((hosts) => [...hosts.filter((h) => h.id !== changed.id), changed])}
         />
       ) : null}
       {importing ? <ImportHostsDialog onClose={() => setImporting(false)} onImported={resource.reload} /> : null}
       {scanningNetwork ? (
-        <NetworkScanDialog hostNames={(allHosts ?? []).map((h) => h.name)} onClose={() => setScanningNetwork(false)} onAdded={resource.reload} />
+        <NetworkScanDialog hostNames={(allHosts ?? []).map((h) => h.name)} onClose={() => setScanningNetwork(false)} onAdded={reloadAfterScan} />
       ) : null}
     </div>
   )

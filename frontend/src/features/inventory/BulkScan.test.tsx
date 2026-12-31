@@ -74,13 +74,13 @@ const findings = (mac: string): ScanFindings => ({
   neighbors: [],
 })
 
-function renderWorkspace(scan: (hostId: string, body: Record<string, unknown>, signal?: AbortSignal | null) => Response | Promise<Response>, hosts: Host[] = [noLogin, web1, web2]) {
+function renderWorkspace(scan: (hostId: string, body: Record<string, unknown>, signal?: AbortSignal | null) => Response | Promise<Response>, hosts: Host[] = [noLogin, web1, web2], { listHosts }: { listHosts?: () => Response | Promise<Response> } = {}) {
   const scans: { hostId: string; body: Record<string, unknown> }[] = []
   const saved: Record<string, Record<string, unknown>> = {}
   mockFetch({
     ...antiforgeryRoute,
     'GET /api/auth/me': () => jsonResponse(200, adminUser),
-    'GET /api/hosts': () => jsonResponse(200, hosts),
+    'GET /api/hosts': () => listHosts?.() ?? jsonResponse(200, hosts),
     ...Object.fromEntries(hosts.map((h) => [`POST /api/hosts/${h.id}/scan/internal`, (_url: string, init: RequestInit) => record(h.id, init)])),
     'PUT /api/hosts/h-web1': (_url, init) => save('h-web1', init),
     'PUT /api/hosts/h-web2': (_url, init) => save('h-web2', init),
@@ -92,7 +92,7 @@ function renderWorkspace(scan: (hostId: string, body: Record<string, unknown>, s
   }
   function save(hostId: string, init: RequestInit) {
     saved[hostId] = JSON.parse(String(init.body)) as Record<string, unknown>
-    return jsonResponse(200, { ...[web1, web2].find((h) => h.id === hostId), version: 3 })
+    return jsonResponse(200, { ...[web1, web2].find((h) => h.id === hostId), name: `${hostId.slice(2)}-scanned`, version: 3 })
   }
   render(
     <AuthProvider>
@@ -138,6 +138,40 @@ describe('bulk internal scans', () => {
 
     await waitFor(() => expect(saved['h-web1']).toMatchObject({ macAddress: 'AA:BB:CC:00:00:01', tags: [{ name: 'os', value: 'Debian GNU/Linux 12 (bookworm)' }] }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  it('show every host the findings changed at once, then what the server has', async () => {
+    let lists = 0
+    let answer: (response: Response) => void = () => undefined
+    const { user } = renderWorkspace(() => jsonResponse(200, { status: 'ready', findings: findings('AA:BB:CC:00:00:01'), hostKey: null }), undefined, {
+      // The first list loads; the one after the scan waits, so the saved hosts are what's on screen.
+      listHosts: () => (++lists === 1 ? jsonResponse(200, [noLogin, web1, web2]) : new Promise<Response>((resolve) => (answer = resolve))),
+    })
+    const setup = await scanAll(user)
+    await user.click(within(setup).getByRole('button', { name: 'Scan 2 hosts' }))
+    const review = await screen.findByRole('dialog', { name: 'Scanned 2 of 3 hosts' })
+    await user.click(within(review).getByRole('button', { name: /^Apply/ }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    const tree = screen.getByRole('complementary')
+    expect(within(tree).getByRole('button', { name: /^web1-scanned/ })).toBeInTheDocument()
+    expect(within(tree).getByRole('button', { name: /^web2-scanned/ })).toBeInTheDocument()
+
+    await waitFor(() => expect(lists).toBe(2))
+    answer(jsonResponse(200, [noLogin, web1, web2, makeHost('added-elsewhere')]))
+    expect(await within(tree).findByRole('button', { name: /^added-elsewhere/ })).toBeInTheDocument()
+  })
+
+  it('refresh the host list when closed without applying anything', async () => {
+    let lists = 0
+    const { user } = renderWorkspace(() => jsonResponse(200, { status: 'ready', findings: findings('AA:BB:CC:00:00:01'), hostKey: null }), undefined, {
+      listHosts: () => jsonResponse(200, ++lists === 1 ? [noLogin, web1, web2] : [noLogin, web1, web2, makeHost('added-elsewhere')]),
+    })
+    const setup = await scanAll(user)
+    await user.click(within(setup).getByRole('button', { name: 'Scan 2 hosts' }))
+    const review = await screen.findByRole('dialog', { name: 'Scanned 2 of 3 hosts' })
+    await user.click(within(review).getByRole('button', { name: 'Cancel' }))
+    expect(await screen.findByRole('button', { name: /^added-elsewhere/ })).toBeInTheDocument()
   })
 
   it('stop the hosts being scanned, and start no more, when stopped', async () => {

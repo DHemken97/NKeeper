@@ -25,6 +25,8 @@ interface BulkEditPanelProps {
   onClear: () => void
   /** A host a bulk scan changed or added. */
   onScanned: (host: Host) => void
+  /** The scan dialog closed: what's on screen may be out of date. */
+  onScanFinished: () => void
   /** Administrators can add hosts for VMs a scan finds. */
   canAddHosts: boolean
 }
@@ -115,6 +117,7 @@ export function BulkEditPanel({
   onApplied,
   onClear,
   onScanned,
+  onScanFinished,
   canAddHosts,
 }: BulkEditPanelProps) {
   const id = useId()
@@ -416,7 +419,17 @@ export function BulkEditPanel({
         </Button>
       </footer>
 
-      {scanning ? <BulkScanDialog hosts={manageable} canAddHosts={canAddHosts} onClose={() => setScanning(false)} onApplied={onScanned} /> : null}
+      {scanning ? (
+        <BulkScanDialog
+          hosts={manageable}
+          canAddHosts={canAddHosts}
+          onClose={() => {
+            setScanning(false)
+            onScanFinished()
+          }}
+          onApplied={onScanned}
+        />
+      ) : null}
     </form>
   )
 }

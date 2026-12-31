@@ -211,7 +211,10 @@ describe('virtual machines', () => {
   it('are linked to the node a scan found them on, and ones NKeeper lacks can be added', async () => {
     let links: unknown
     let created: unknown
+    const scratch = makeHost({ id: 'h-scratch', name: 'scratch', isVirtualMachine: true, hypervisorId: 'h-node1' })
     const { user } = renderAt('/', {
+      // The list is read again after the scan, with what it added.
+      'GET /api/hosts': () => jsonResponse(200, [app01, node1, node2, printer, ...(created ? [scratch] : [])]),
       'POST /api/hosts/h-node1/scan/internal': () => jsonResponse(200, { status: 'ready', findings: nodeScan, hostKey: null }),
       'POST /api/hosts/hypervisor-links': (_url, init) => {
         links = JSON.parse(String(init.body))
@@ -219,7 +222,7 @@ describe('virtual machines', () => {
       },
       'POST /api/hosts/from-scan': (_url, init) => {
         created = JSON.parse(String(init.body))
-        return jsonResponse(200, [makeHost({ id: 'h-scratch', name: 'scratch', isVirtualMachine: true, hypervisorId: 'h-node1' })])
+        return jsonResponse(200, [scratch])
       },
     })
 

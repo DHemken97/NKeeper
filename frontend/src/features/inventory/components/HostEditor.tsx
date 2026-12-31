@@ -56,6 +56,8 @@ const FIELDS = [
 /** Create or edit a host in the details panel, including its tags, services and credentials. */
 export function HostEditor({ host, cloneOf, onClone, knownTagNames, knownTagValues, allHosts, onSaved, onCancel }: HostEditorProps) {
   const [draft, setDraft] = useState<HostDraft>(() => (!host && cloneOf ? toCloneDraft(cloneOf) : toHostDraft(host)))
+  // The version the draft was made from: if a scan or someone else changes the host meanwhile, saving is refused rather than undoing it.
+  const [draftVersion] = useState(host?.version)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [formError, setFormError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -124,7 +126,7 @@ export function HostEditor({ host, cloneOf, onClone, knownTagNames, knownTagValu
 
     setSaving(true)
     try {
-      const input = toHostInput(draft, host?.version)
+      const input = toHostInput(draft, draftVersion)
       onSaved(host ? await hostsApi.update(host.id, input) : await hostsApi.create(input))
     } catch (error) {
       const { fields, message } = toFormErrors(error, FIELDS)

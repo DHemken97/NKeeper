@@ -266,6 +266,32 @@ describe('Tasks ▸ Scan', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
+  it('refreshes the host after the scan, and an editor left open can’t undo what the scan saved', async () => {
+    let current = web01
+    const versions: unknown[] = []
+    const { user } = renderWorkspace({
+      'GET /api/hosts': () => jsonResponse(200, [current]),
+      'POST /api/hosts/h-web01/scan/internal': () => jsonResponse(200, { status: 'ready', findings, hostKey: null }),
+      'PUT /api/hosts/h-web01': (_url, init) => {
+        versions.push((JSON.parse(String(init.body)) as { version: number }).version)
+        current = { ...web01, name: 'web01-scanned', version: 8 }
+        return versions.length === 1 ? jsonResponse(200, current) : jsonResponse(409, { status: 409, detail: 'This item was changed or deleted since you opened it.' })
+      },
+    })
+
+    await user.click(await screen.findByRole('button', { name: /^web01/ }))
+    await user.click(await screen.findByRole('button', { name: 'Edit' }))
+    await screen.findByRole('form', { name: 'Edit web01' })
+    await openMenu(user, 'Tasks', 'Scan', 'Internal', 'ops')
+    await user.click(await screen.findByRole('button', { name: 'Start scan' }))
+    await user.click(await screen.findByRole('button', { name: /^Apply/ }))
+    expect(await screen.findByRole('button', { name: /^web01-scanned/ })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /^Save/ }))
+    expect(await screen.findByText(/changed or deleted since you opened it/)).toBeInTheDocument()
+    expect(versions).toEqual([7, 7])
+  }, 20_000)
+
   it('adds a neighbour from the ARP table as a new host', async () => {
     let created: Record<string, unknown> | undefined
     const neighbors = [

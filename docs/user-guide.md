@@ -154,6 +154,8 @@ Administrators can bring in an mRemoteNG connection file with **Import** (next t
 
 **Tasks ▸ Scan** (in a host's right-click menu) gathers inventory details. You need *Manage* access to the host. A scan only reports what it found: you then tick what to add, and **Apply** saves it as a normal edit of the host. Values that fill an empty field start ticked. Values that would replace one start unticked.
 
+When a scan's window closes, the host list and details are read again from the server, whether or not you applied anything. If you had the host open in the editor meanwhile and the scan changed it, saving that edit is refused rather than undoing what the scan saved.
+
 - **Internal** (**Tasks ▸ Scan ▸ Internal ▸ credential**) logs in to the host over SSH and reads its own settings. It reads:
   - the hostname and operating system;
   - the MAC address of the network interface NKeeper reached;
